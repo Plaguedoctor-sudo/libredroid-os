@@ -1,0 +1,48 @@
+# Step 49 check — PAM faillock, pwquality (minlen 6+), scoped sudo, hardened sshd
+UTC: 2026-12-16T12:47:52Z
+--- Check 1: PAM faillock (deny=5), pwquality (minlen=6), lrd-lock ---
+PAM configs verified.
+--- Check 2: weak passwords rejected, strong password accepted ---
+weak '123' -> rc=1 (xx password rejected: minimum length is 6 characters)
+weak 'abcde' -> rc=1 (xx password rejected: minimum length is 6 characters)
+weak '123456' -> rc=1 (xx password rejected: trivial or common password)
+weak 'password' -> rc=1 (xx password rejected: trivial or common password)
+strong -> password accepted
+--- Check 3: lrd-lock-helper compiles cleanly and fails closed without libpam ---
+lrd-lock-helper: compiled without libpam (<security/pam_appl.h>); refusing auth
+lrd-lock-helper rc=1 (non-zero required)
+--- Check 4: scoped sudoers & hardened sshd ---
+sudoers & sshd config verified.
+--- Check 5: build-reproducible-rootfs & 02-overlay stage & sanitize PAM/sudoers/sshd ---
+--- Check 6: live booted QEMU root PAM 5-failure lockout verification ---
+=== STEP49_QEMU_BEGIN ===
+[    8.359437] e1000e 0000:00:02.0 enp0s2: NIC Link is Up 1000 Mbps Full Duplex, Flow Control: Rx/Tx
+[    8.389315] IPv4: martian source 255.255.255.255 from 10.0.2.2, on dev enp0s2
+[    8.390996] ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+[    8.395152] IPv4: martian source 255.255.255.255 from 10.0.2.2, on dev enp0s2
+[    8.396734] ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+initial valid auth rc=0
+pam rc=6 (Permission denied)
+bad auth #1 rejected
+pam rc=6 (Permission denied)
+bad auth #2 rejected
+pam rc=6 (Permission denied)
+bad auth #3 rejected
+pam rc=6 (Permission denied)
+bad auth #4 rejected
+pam rc=6 (Permission denied)
+bad auth #5 rejected
+pamtest:
+When                Type  Source                                           Valid
+2026-12-16 12:48:02 SVC   lrd-lock                                             V
+2026-12-16 12:48:04 SVC   lrd-lock                                             V
+2026-12-16 12:48:07 SVC   lrd-lock                                             V
+2026-12-16 12:48:09 SVC   lrd-lock                                             V
+2026-12-16 12:48:11 SVC   lrd-lock                                             V
+pam rc=7 (Authentication failure)
+6th attempt WITH CORRECT PASSWORD rejected due to pam_faillock lockout
+post-reset valid auth rc=0
+STEP49_QEMU_PASS
+=== STEP49_QEMU_END ===
+
+PASS: PAM faillock (live 5-attempt lockout verified in QEMU), pwquality, scoped sudo, hardened sshd, and fail-closed lock helper verified.

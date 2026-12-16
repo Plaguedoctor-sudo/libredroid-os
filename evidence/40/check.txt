@@ -1,0 +1,7 @@
+# Step 40 check — boot-chain acceptance evidence
+UTC: 2026-11-30T06:12:22Z
+
+$ bash scripts/check-step.sh 40
+FAIL: step 40 not marked DONE in PRODUCTION_TODO.md
+
+Upstream failures: step 31 OPEN (no descriptors), step 32 BLOCKED:device, step 33 BLOCKED:kernel-toolchain, step 35 BLOCKED:build-input, step 36/37 BLOCKED:device, step 39 OPEN (no footers).

@@ -1,0 +1,26 @@
+# Phase 0.3/0.4 — full check-all-steps run (2026-12-16)
+
+Hardened `scripts/check-step.sh` (requires real evidence + executes
+`scripts/check-step-NN.sh` when present) was applied to all 100 steps.
+
+Spot checks:
+- step 01: PASS (no dedicated checker)
+- step 08: PASS (no dedicated checker)
+- step 26: PASS (dedicated checker passes)
+- step 39: PASS (dedicated checker passes)
+- step 92: FAIL — "lrd-wifi scan succeeded without hardware or LRD_SIMULATE=1"
+- step 99: FAIL (see below)
+
+All steps whose header says DONE, re-verified:
+- 3 unexpected failures: 68 (bridge ECONNREFUSED :3968), 92 (simulator gate),
+  99 (dedicated checker failed).
+
+Final tally: **55 passed, 45 failed, 100 total.**
+
+Interpretation: PRODUCTION_TODO.md marks 58 steps DONE, but under reproducible
+checking only 55 pass. Steps 68, 92 and 99 are DONE-by-claim only. This does
+NOT change their status strings (rule 3); it records a reproducibility gap.
+Environment-dependent failure (68) needs a live bridge; 92 and 99 are real
+checker failures and are investigated in `evidence/00/recheck-92-99.txt`.
+
+`check-all-steps.sh` correctly does not pass while 45 steps remain open/blocked.

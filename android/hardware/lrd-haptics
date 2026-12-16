@@ -30,12 +30,19 @@ pulse() {
     local duration_ms="$1"
     if [ -n "$VIBRATOR_NODE" ]; then
         if [ -w "$VIBRATOR_NODE/duration" ] && [ -w "$VIBRATOR_NODE/activate" ]; then
-            echo "$duration_ms" > "$VIBRATOR_NODE/duration" 2>/dev/null || true
-            echo 1 > "$VIBRATOR_NODE/activate" 2>/dev/null || true
+            echo "$duration_ms" > "$VIBRATOR_NODE/duration" && \
+            echo 1 > "$VIBRATOR_NODE/activate"
+            return $?
         elif [ -w "$VIBRATOR_NODE/enable" ]; then
-            echo "$duration_ms" > "$VIBRATOR_NODE/enable" 2>/dev/null || true
+            echo "$duration_ms" > "$VIBRATOR_NODE/enable"
+            return $?
         fi
     fi
+    if [ "${LRD_SIMULATE:-0}" = "1" ]; then
+        return 0
+    fi
+    echo "ERROR: No writable vibrator sysfs node ($VIBRATOR_NODE); set LRD_SIMULATE=1 for test simulation." >&2
+    return 1
 }
 
 case "$PATTERN" in
@@ -70,8 +77,12 @@ case "$PATTERN" in
         echo "custom:$duration" > "$LAST_PATTERN_FILE"
         ;;
     status)
+        if [ -z "$VIBRATOR_NODE" ] && [ "${LRD_SIMULATE:-0}" != "1" ]; then
+            echo "ERROR: No hardware vibrator sysfs node present; set LRD_SIMULATE=1 for simulation." >&2
+            exit 1
+        fi
         echo "=== LibreDroid Haptics Status ==="
-        echo "Hardware Vibrator Node: ${VIBRATOR_NODE:-None (Simulated userspace state)}"
+        echo "Hardware Vibrator Node: ${VIBRATOR_NODE:-Simulated userspace state (LRD_SIMULATE=1)}"
         if [ -f "$LAST_PATTERN_FILE" ]; then
             echo "Last Haptic Event:      $(cat "$LAST_PATTERN_FILE")"
         else

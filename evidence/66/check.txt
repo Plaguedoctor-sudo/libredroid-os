@@ -1,0 +1,13 @@
+# Step 66 check — recovery refuses unsigned or untrusted restore images
+UTC: 2026-12-16T12:48:34Z
+--- Test 1: unsigned restore archive refused ---
+unsigned rc=1 (REFUSED: unsigned restore image or missing pinned verification key (/tmp/tmp.XN8IABDLHC/store/snapshots/snap-1.tar.gz))
+--- Test 2: attacker-signed restore archive refused ---
+attacker-signed rc=1 (REFUSED: signature invalid for restore image /tmp/tmp.XN8IABDLHC/store/snapshots/snap-1.tar.gz)
+--- Test 3: trailing garbage in signature refused ---
+trailing-garbage rc=1 (REFUSED: malformed signature size for /tmp/tmp.XN8IABDLHC/store/snapshots/snap-1.tar.gz)
+--- Test 4: validly signed restore archive accepted ---
+validly signed restore image verified OK
+--- Test 5: initramfs builder installs pinned recovery keys ---
+
+PASS: signed recovery path refuses unsigned/tampered restore images and accepts pinned signatures.

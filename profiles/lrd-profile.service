@@ -10,6 +10,10 @@ Conflicts=shutdown.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/lrd-profile-apply /usr/share/profiles /run/libredroid
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/libredroid /etc/lrd
+ProtectHome=yes
 StandardOutput=journal
 StandardError=journal
 

@@ -1,0 +1,5 @@
+--- AVB custom key enrollment requires physical device ---
+fastboot getvar avb_custom_key must match published key hash
+published AVB public key: keys/avb-release-rsa.pub.pem
+BLOCKED: no Android device connected (fastboot devices returns none)
+GATE: FAIL - cannot verify enrollment on hardware

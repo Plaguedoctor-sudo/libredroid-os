@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# lrd-user — create / passwd / lock / list. Wraps useradd with the groups,
+# password quality enforcement (minlen >= 6), and PAM hardening.
+set -Eeuo pipefail
+GROUPS="audio,video,render,input,plugdev,netdev,bluetooth"
+die(){ echo "xx $*" >&2; exit 1; }
+
+validate_password() {
+  local pw="$1"
+  [ "${#pw}" -ge 6 ] || die "password rejected: minimum length is 6 characters"
+  case "$pw" in
+    123456|1234567|12345678|000000|111111|password|qwerty|admin|libredroid)
+      die "password rejected: trivial or common password" ;;
+  esac
+  if command -v cracklib-check >/dev/null 2>&1; then
+    local res
+    res="$(printf '%s\n' "$pw" | cracklib-check 2>/dev/null || true)"
+    if echo "$res" | grep -qv ': OK$'; then
+      die "password rejected by quality policy ($res)"
+    fi
+  fi
+}
+
+cmd="${1:-list}"; shift || true
+if [ "$cmd" = "check-password" ]; then
+  validate_password "${1:?password}"
+  echo "password accepted"
+  exit 0
+fi
+
+[ "$(id -u)" = 0 ] || die "run as root"
+
+case "$cmd" in
+create)
+  u="${1:?username}"; shift || true
+  admin=0; autologin=0; shell=/bin/bash; password=""
+  while [ $# -gt 0 ]; do case "$1" in
+    --admin) admin=1; shift ;;
+    --autologin) autologin=1; shift ;;
+    --shell) shell="$2"; shift 2 ;;
+    --password) password="$2"; shift 2 ;;
+    *) shift ;;
+  esac; done
+  if [ -n "$password" ]; then
+    validate_password "$password"
+  fi
+  id "$u" >/dev/null 2>&1 || useradd -m -s "$shell" -G "$GROUPS" "$u"
+  [ "$admin" = 1 ] && { groupadd -f sudo; usermod -aG sudo "$u"; }
+  mkdir -p /home/"$u"/.lrd
+  chown -R "$u":"$u" /home/"$u"/.lrd
+  if [ -n "$password" ]; then printf '%s:%s\n' "$u" "$password" | chpasswd; fi
+  if [ "$autologin" = 1 ]; then
+    mkdir -p /etc/systemd/system/getty@tty1.service.d /etc/systemd/system/serial-getty@ttyS0.service.d
+    cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $u --noclear %I \$TERM
+EOF
+    cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $u --noclear 115200 %I \$TERM
+EOF
+    if [ -f /etc/systemd/system/lrd-shell.service ]; then
+      sed -i "s/^User=.*/User=$u/" /etc/systemd/system/lrd-shell.service
+    fi
+    if command -v greetd >/dev/null 2>&1 || [ -d /etc/greetd ]; then
+      mkdir -p /etc/greetd
+      cat > /etc/greetd/config.toml <<EOF
+[terminal]
+vt = 1
+[default_session]
+command = "/usr/local/bin/lrd-shell-start"
+user = "$u"
+EOF
+      systemctl enable greetd.service 2>/dev/null || true
+    fi
+    echo "autologin enabled for $u"
+  fi
+  echo "created $u"
+  ;;
+passwd)
+  u="${1:?username}"; shift || true
+  if [ "${1:-}" = --password ]; then
+    pw="${2:?password}"
+    validate_password "$pw"
+    printf '%s:%s\n' "$u" "$pw" | chpasswd
+    echo "set"
+    exit 0
+  fi
+  passwd "$u"
+  ;;
+lock)   usermod -L "${1:?username}"; echo "locked $1" ;;
+unlock) usermod -U "${1:?username}"; echo "unlocked $1" ;;
+delete)
+  u="${1:?username}"
+  [ "$u" = root ] && die "not root"
+  loginctl terminate-user "$u" 2>/dev/null || true
+  userdel -r "$u" 2>/dev/null || userdel "$u"
+  echo "deleted $u"
+  ;;
+list)
+  awk -F: '$3>=1000 && $3<65534 {printf "%-16s uid=%s shell=%s\n",$1,$3,$7}' /etc/passwd
+  ;;
+who)
+  loginctl list-sessions --no-legend 2>/dev/null || true
+  ;;
+*) echo "usage: lrd-user {create|passwd|check-password|lock|unlock|delete|list|who}"; exit 2 ;;
+esac

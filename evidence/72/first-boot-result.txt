@@ -1,0 +1,39 @@
+# First boot attempt — FAILED (2026-12-16)
+
+## What was flashed (clean attempt)
+- `boot_b`, `vendor_boot_b`, `vbmeta_b`: written OK (signed release images).
+- `userdata`: erased and rewritten with a 3 GiB ext4 image containing
+  `root-b.img`, verity metadata and slot marker. The stock full-size flasher
+  failed twice on the final sparse chunk with `Protocol error`; the smaller
+  image flashed successfully (see `manual-userdata-flash.log`).
+- `set_active b`: OKAY; after `fastboot reboot-bootloader`, `current-slot: b`
+  confirmed. Slot flags: `a: yes/successful`, `b: no/unsuccessful` (rollback
+  path intact).
+- Log: `first-boot.log`, `manual-userdata-flash.log`, `flash-clean.log`.
+
+## Boot result
+- `fastboot reboot` issued; device appeared briefly on USB, then disconnected
+  and re-enumerated twice, then disappeared entirely. No ADB device, no
+  fastboot device, no target USB device after ~200 s.
+- User reports the tablet is showing an Android **recovery** menu (Chinese/
+  English text at bottom, format/reboot options), not the LibreDroid UI.
+- After rebooting from recovery, the tablet shows the **Android setup wizard**
+  (language/Wi-Fi) and enumerates as normal Android `22d9:2769` — i.e. the
+  bootloader fell back to the good stock slot A. The tablet is usable again.
+- Therefore slot B did **not** boot. PRODUCTION_TODO step 72 ("first real boot
+  log") is NOT passed. No dmesg/serial evidence was obtainable: this device
+  exposes no serial console, which was a known limitation. ADB was off after
+  the userdata wipe, so no pstore/ramoops log could be retrieved either.
+
+## Recovery options
+1. In recovery, choose "Reboot to bootloader" (or power off and hold
+   Volume Down + Power) to return to fastboot, then reconnect USB.
+2. From fastboot: `fastboot set_active a` returns to the stock slot A. Note
+   userdata is now ext4 with a LibreMobile root image, so stock Android may
+   need to reformat userdata on first boot.
+3. If fastboot is unreachable: MediaTek BROM recovery requires `mtkclient`,
+   which is NOT installed in this environment (`mtk`/`python3 -m mtkclient`
+   both missing). The repo harness `scripts/mtk-brom-recovery.sh` would need
+   `pip install mtkclient` first.
+
+No further writes were performed after the failed boot.

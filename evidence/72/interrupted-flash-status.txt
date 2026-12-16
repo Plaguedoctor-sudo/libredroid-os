@@ -1,0 +1,34 @@
+# Interrupted flash — state record (2026-12-16)
+
+The second flash attempt was interrupted by the user mid-write. Log:
+`flash.log`. Verified from that log, in order:
+
+1. `boot_b` — SENT + WRITTEN OK (64 MiB)
+2. `vendor_boot_b` — SENT + WRITTEN OK (64 MiB)
+3. `vbmeta_b` — SENT + WRITTEN OK (2 KiB)
+4. `userdata` — ERASE OK; sparse chunks 1/4, 2/4, 3/4 SENT+WRITTEN OK;
+   chunk 4/4 "Writing 'userdata'" was in progress when interrupted, with no
+   OKAY recorded.
+5. `set_active b` was NOT reached.
+
+Stock slot A boot/vendor_boot/vbmeta were never written.
+
+## Follow-up observation (desynced fastboot protocol)
+
+A later `fastboot getvar current-slot` stalled for 135 s and returned an empty
+value. Subsequent single getvars returned mismatched values (`unlocked: a`,
+`current-slot: yes`, `serialno: k6789v1_64`), and a resume attempt failed with
+"Bootloader is LOCKED". These are inconsistent with the pre-flash getvar
+capture (`unlocked: yes`, `serial: WOXKUCMNQKQWUGTG`, `product: k6789v1_64`)
+and indicate a **desynced fastboot response queue**, not a genuine relock.
+A queue-drain loop was run (80 queries); result pending.
+
+No further writes were performed after the interruption. Do not issue another
+flash until the getvar protocol is verified consistent again, or the USB cable
+has been physically reconnected to reset the transport.
+
+## Required recovery if inconsistent
+- Re-flash the complete userdata payload from scratch (the flasher rebuilds it).
+- Verify with `fastboot getvar current-slot` that slot is `a` before any reboot.
+- Rollback: `fastboot set_active a` then `fastboot reboot` returns to stock slot A
+  if stock userdata can be restored/reformatted by Android.

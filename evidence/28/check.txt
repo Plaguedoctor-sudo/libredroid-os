@@ -1,0 +1,19 @@
+attacker-signed manifest accepted? false
+pinned-key-signed manifest accepted? true
+
+--- re-check 2026-11-30 ---
+$ grep -n "PINNED_OTA_PUBLIC_KEY\|cosignPublicKey" src/services/updateService.ts
+20:  cosignPublicKey: string;
+59:export const PINNED_OTA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+73:    // Import the build-time pinned ECDSA P-256 key, NOT manifest.cosignPublicKey.
+74:    const keyData = pemToBuffer(PINNED_OTA_PUBLIC_KEY);
+$ diff pinned key in source vs keys/ota-spki.pub.pem
+1c1
+< export const PINNED_OTA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+---
+> -----BEGIN PUBLIC KEY-----
+$ extracted PEM body (source line 2..4) vs keys/ota-spki.pub.pem
+0a1
+> -----BEGIN PUBLIC KEY-----
+$ canonical pinned PEM compare (source 59-62 stripped vs keys/ota-spki.pub.pem)
+$ diff rc=0: identical

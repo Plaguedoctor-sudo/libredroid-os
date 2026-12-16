@@ -1,0 +1,262 @@
+=== LIBREMOBILE OP5DA6L1 BOOT PROBE ===
+Linux libremobile 5.10.236-android12-9-o-g838a99159cea #1 SMP PREEMPT Sun Mar 8 09:17:12 UTC 2026 aarch64 GNU/Linux
+--- /run/lrd/boot.json ---
+{"slot":"_b","root":"/tmpmnt/root-b.img","overlay":"/tmpmnt/persist","persistent":"yes","verity":"enforced","verityDevice":"/dev/mapper/lrdroot-b"}
+--- /run/lrd/verity.json ---
+{"verified":true,"tier":2,"slot":"b","rootHash":"b340e0c5ee974cc97e38b843c9ae9cd56ee7cd67c03e1b02a645d008e092c0e3","mapper":"/dev/mapper/lrdroot-b"}
+--- dmsetup status ---
+lrdroot-b: 0 4194304 verity V
+lrdroot-b: 0 4194304 verity 1 7:0 7:8 4096 4096 524288 1 sha256 b340e0c5ee974cc97e38b843c9ae9cd56ee7cd67c03e1b02a645d008e092c0e3 3f3b4313e71a7e1cbfbc359314fc3de3
+--- udc & usb0 ---
+total 0
+drwxr-xr-x  2 root root 0 Jan  1 08:10 .
+drwxr-xr-x 82 root root 0 Jan  1 08:10 ..
+lrwxrwxrwx  1 root root 0 Jan  1 08:10 dummy_udc.0 -> ../../devices/platform/dummy_udc.0/udc/dummy_udc.0
+lrwxrwxrwx  1 root root 0 Jan  1 08:10 musb-hdrc -> ../../devices/platform/soc/mt_usb/musb-hdrc/udc/musb-hdrc
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+dummy0           DOWN           
+ifb0             DOWN           
+ifb1             DOWN           
+tunl0@NONE       DOWN           
+gre0@NONE        DOWN           
+gretap0@NONE     DOWN           
+erspan0@NONE     DOWN           
+ip_vti0@NONE     DOWN           
+ip6_vti0@NONE    DOWN           
+sit0@NONE        DOWN           
+ip6tnl0@NONE     DOWN           
+ip6gre0@NONE     DOWN           
+usb0             UP             10.42.0.2/24 fe80::11:22ff:fe33:4455/64 
+--- lsmod ---
+Module                  Size  Used by
+mac80211             1363968  0
+cfg80211             1351680  1 mac80211
+syscon_reboot_mode     16384  0
+reboot_mode            16384  1 syscon_reboot_mode
+mtk_pd_charging        40960  0
+tcpci_late_sync        16384  0
+rt_pd_manager          20480  0
+mtk_chg_type_det       20480  0
+extcon_mtk_usb         20480  0
+musb_main              16384  0
+musb_boost             28672  0
+mt6358_battery        413696  0
+oplus_chg            3301376  3 mt6358_battery,mtk_pd_charging,extcon_mtk_usb
+musb_hdrc             364544  4 oplus_chg,musb_boost,musb_main
+tcpc_wusb3801x         32768  1 oplus_chg
+tcpc_sgm7220           28672  1 oplus_chg
+tcpc_mt6375            49152  1 oplus_chg
+mt6375_charger         86016  3 oplus_chg
+pmic_lbat_service      28672  1 mt6358_battery
+olc                    28672  1 oplus_chg
+oplus_bsp_fw_update    16384  1 oplus_chg
+kernel_fb              24576  1 oplus_chg
+mtk_charger_algorithm_class    20480  2 oplus_chg,mtk_pd_charging
+charger_class          61440  3 mt6375_charger,oplus_chg,mtk_pd_charging
+adapter_class          24576  2 oplus_chg,mtk_pd_charging
+tcpc_class            446464  10 mtk_chg_type_det,mt6375_charger,tcpci_late_sync,oplus_chg,rt_pd_manager,tcpc_wusb3801x,musb_hdrc,tcpc_sgm7220,extcon_mtk_usb,tcpc_mt6375
+pd_dbg_info            16384  2 tcpc_class,tcpc_mt6375
+phy_mtk_tphy          110592  1
+phy_generic            16384  2 musb_hdrc
+mtk_pmic_keys          16384  0
+mtk_kpd                36864  1 mtk_pmic_keys
+emi                    49152  0
+emi_mpu                28672  1 emi
+mtk_dvfsrc_helper     139264  0
+reset_ti_syscon        16384  3
+clkbuf                122880  0
+mt6368_regulator       32768  1 oplus_chg
+rt5133_regulator       24576  0
+extdev_io_class        16384  1 rt5133_regulator
+mt6375_auxadc          24576  0
+mt6375_adc             16384  0
+mt6375                 20480  0
+industrialio_triggered_buffer    16384  1 mt6375_adc
+kfifo_buf              16384  1 industrialio_triggered_buffer
+mt635x_auxadc          28672  0
+mt6577_auxadc          32768  0
+i2c_mt65xx             61440  0
+ufs_mediatek_mod      208896  0
+phy_mtk_ufs            28672  0
+ufs_mediatek_dbg       32768  1 ufs_mediatek_mod
+rpmb                   20480  1 ufs_mediatek_mod
+blocktag               77824  1 ufs_mediatek_mod
+device_info            28672  2 oplus_chg,ufs_mediatek_dbg
+8250_mtk               28672  0
+mtk_boot_common        24576  3 i2c_mt65xx,oplus_chg,8250_mtk
+mt6358_regulator       40960  4
+mtk_spmi_pmic          28672  0
+spmi_mtk_pmif          73728  0
+regmap_spmi            16384  1 mtk_spmi_pmic
+rtc_mt6397             32768  1
+mt6397                 57344  0
+mtk_pmic_wrap          77824  0
+mtk_uart_apdma         40960  0
+mtk_cqdma              36864  0
+mtk_slbc               20480  0
+mtk_icc_core           40960  0
+mtk_smi               147456  0
+mtk_emi                32768  0
+mtk_dvfsrc_devfreq     16384  0
+mtk_dvfsrc_regulator    28672  2
+mtk_dvfsrc             69632  5 mtk_dvfsrc_devfreq,musb_boost,mtk_dvfsrc_helper,mtk_emi,mtk_dvfsrc_regulator
+mtk_dramc              32768  1 mtk_dvfsrc_helper
+tinysys_scmi           24576  1
+mtk_tinysys_ipi        28672  0
+mtk_rpmsg_mbox         20480  1 mtk_tinysys_ipi
+mtk_mbox_mailbox       20480  2
+mtk_mbox               36864  2 mtk_tinysys_ipi,mtk_rpmsg_mbox
+pd_chk_mt6789          16384  0
+clk_chk_mt6789         24576  1 pd_chk_mt6789
+clk_bringup            16384  0
+mtk_scpsys_bringup     16384  0
+mtk_scpsys_mt6789      24576  0
+mtk_scpsys             98304  2 mtk_scpsys_mt6789,mtk_dvfsrc
+clk_mt6789_mfgcfg      16384  0
+clk_mt6789_vcodec      16384  0
+clk_mt6789_img         16384  0
+clk_mt6789_cam         16384  0
+clk_mt6789_audiosys    16384  0
+clk_mt6789_impen       16384  0
+clk_mt6789_disp_dsc    16384  0
+clk_mt6789_bus         20480  0
+clk_mt6789_i2c         16384  0
+clk_mt6789_mmsys       20480  0
+clk_mt6789             40960  0
+clk_common            348160  13 clk_mt6789_cam,clk_mt6789_mmsys,clk_mt6789_img,clk_mt6789,clk_mt6789_disp_dsc,pd_chk_mt6789,clk_mt6789_bus,clk_mt6789_impen,clk_mt6789_i2c,clk_mt6789_mfgcfg,clk_mt6789_audiosys,clk_chk_mt6789,clk_mt6789_vcodec
+pinctrl_mt6789         86016  7
+pinctrl_mtk_v2         98304  17 pinctrl_mt6789
+oplus_bootargs         16384  0
+oplus_project          28672  6 mt6375_charger,i2c_mt65xx,oplus_chg,device_info,pinctrl_mtk_v2,mtk_kpd
+buildvariant           16384  1 oplus_project
+oplusboot              20480  1 oplus_project
+device_apc_mt6789      53248  0
+device_apc_common      57344  2 device_apc_mt6789,clk_chk_mt6789
+sec_rng                16384  0
+mtk_wdt                24576  1
+nvmem_mtk_devinfo      16384  0
+log_store              28672  0
+mtk_printk_ctrl        24576  0
+aee_aed                86016  8 mtk_smi,device_apc_common,ufs_mediatek_mod,mtk_dvfsrc_helper,spmi_mtk_pmif,emi_mpu,musb_hdrc,clk_common
+mtk_disp_notify        16384  1 oplus_chg
+mrdump                192512  3 aee_aed,blocktag,ufs_mediatek_dbg
+dbgtop_drm             24576  0
+bootprof               28672  0
+mkp                    57344  0
+--- /proc/mounts ---
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+dev /dev tmpfs rw,relatime,mode=755 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,relatime,mode=755 0 0
+none /sys/kernel/config configfs rw,relatime 0 0
+/dev/sdc73 /userdata ext4 rw,noatime 0 0
+overlay / overlay rw,relatime,lowerdir=/lower,upperdir=/tmpmnt/persist/upper,workdir=/tmpmnt/persist/work 0 0
+devpts /dev/pts devpts rw,relatime,gid=5,mode=620,ptmxmode=000 0 0
+tmpfs /dev/shm tmpfs rw,relatime 0 0
+binder /dev/binderfs binder rw,relatime,max=1048576 0 0
+securityfs /sys/kernel/security securityfs rw,nosuid,nodev,noexec,relatime 0 0
+selinuxfs /sys/fs/selinux selinuxfs rw,nosuid,noexec,relatime 0 0
+tmpfs /run/lock tmpfs rw,nosuid,nodev,noexec,relatime,size=5120k 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0
+none /sys/fs/bpf bpf rw,nosuid,nodev,noexec,relatime,mode=700 0 0
+tracefs /sys/kernel/tracing tracefs rw,nosuid,nodev,noexec,relatime 0 0
+debugfs /sys/kernel/debug debugfs rw,nosuid,nodev,noexec,relatime 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev,relatime 0 0
+none /run/credentials/systemd-sysusers.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+fusectl /sys/fs/fuse/connections fusectl rw,nosuid,nodev,noexec,relatime 0 0
+none /run/credentials/systemd-sysctl.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup-dev.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+--- /run/libredroid/profile.env ---
+# LibreDroid Precompiled Profile: OP5DA6L1
+LRD_DEVICE_CODENAME="OP5DA6L1"
+LRD_DEVICE_MODEL="OnePlus Pad Go"
+LRD_DEVICE_MANUFACTURER="OnePlus"
+LRD_FORM_FACTOR="tablet"
+LRD_SOC="mt6789"
+LRD_SCALE="1.0"
+LRD_PRIMARY_OUTPUT="DSI-1"
+LRD_TRANSFORM="normal"
+LRD_VNDK="33"
+LRD_HALIUM="13"
+LRD_COMPOSITOR="phoc-hybris"
+LRD_SESSION_UI="phosh"
+LRD_FF_SCALE="-1.0"
+GDK_SCALE="1"
+GDK_DPI_SCALE="1.0"
+QT_SCALE_FACTOR="1.0"
+WLR_LIBINPUT_NO_CONFIG="1"
+HYBRIS_LD_LIBRARY_PATH="/usr/lib/libhybris/arm64-v8a/vndk-33"
+LRD_WAYDROID_ENABLE="true"
+LRD_EGRESS_MODE="tunnel_only"
+LRD_KILLSWITCH="true"
+--- hw-bringup ---
+--- systemctl status ---
+starting
+  UNIT               LOAD   ACTIVE SUB    DESCRIPTION
+● lrd-cgroup.service loaded failed failed LibreDroid cgroup v2 Slice & Daemon Resource Limits
+
+LOAD   = Reflects whether the unit definition was properly loaded.
+ACTIVE = The high-level unit activation state, i.e. generalization of SUB.
+SUB    = The low-level unit activation state, values depend on unit type.
+1 loaded units listed.
+  -.mount                                                           loaded active mounted   Root Mount
+  dev-binderfs.mount                                                loaded active mounted   /dev/binderfs
+  run-credentials-systemd\x2dsysctl.service.mount                   loaded active mounted   /run/credentials/systemd-sysctl.service
+  run-credentials-systemd\x2dsysusers.service.mount                 loaded active mounted   /run/credentials/systemd-sysusers.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup.service.mount        loaded active mounted   /run/credentials/systemd-tmpfiles-setup.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup\x2ddev.service.mount loaded active mounted   /run/credentials/systemd-tmpfiles-setup-dev.service
+  sys-fs-fuse-connections.mount                                     loaded active mounted   FUSE Control File System
+  sys-kernel-config.mount                                           loaded active mounted   Kernel Configuration File System
+  sys-kernel-debug.mount                                            loaded active mounted   Kernel Debug File System
+  sys-kernel-tracing.mount                                          loaded active mounted   Kernel Trace File System
+  tmp.mount                                                         loaded active mounted   /tmp
+  userdata.mount                                                    loaded active mounted   /userdata
+  systemd-ask-password-console.path                                 loaded active waiting   Dispatch Password Requests to Console Directory Watch
+  systemd-ask-password-wall.path                                    loaded active waiting   Forward Password Requests to Wall Directory Watch
+  init.scope                                                        loaded active running   System and Service Manager
+  dbus.service                                                      loaded active running   D-Bus System Message Bus
+  lrd-probe-httpd.service                                           loaded active running   LibreMobile Read-Only Boot Probe HTTP Responder
+  lrd-profile.service                                               loaded active exited    LibreDroid Profile Application Service
+  lrd-usb-gadget.service                                            loaded active exited    LibreMobile USB Gadget (CDC-ECM + CDC-ACM)
+  systemd-journal-flush.service                                     loaded active exited    Flush Journal to Persistent Storage
+  systemd-journald.service                                          loaded active running   Journal Service
+  systemd-logind.service                                            loaded active running   User Login Management
+  systemd-modules-load.service                                      loaded active exited    Load Kernel Modules
+  systemd-random-seed.service                                       loaded active exited    Load/Save Random Seed
+  systemd-sysctl.service                                            loaded active exited    Apply Kernel Variables
+  systemd-sysusers.service                                          loaded active exited    Create System Users
+  systemd-tmpfiles-setup-dev.service                                loaded active exited    Create Static Device Nodes in /dev
+  systemd-tmpfiles-setup.service                                    loaded active exited    Create Volatile Files and Directories
+  systemd-udev-trigger.service                                      loaded active exited    Coldplug All udev Devices
+  systemd-udevd.service                                             loaded active running   Rule-based Manager for Device Events and Files
+  systemd-update-utmp.service                                       loaded active exited    Record System Boot/Shutdown in UTMP
+  systemd-user-sessions.service                                     loaded active exited    Permit User Sessions
+  -.slice                                                           loaded active active    Root Slice
+  lrd.slice                                                         loaded active active    LibreDroid services
+  system-modprobe.slice                                             loaded active active    Slice /system/modprobe
+  system-serial\x2dgetty.slice                                      loaded active active    Slice /system/serial-getty
+  system.slice                                                      loaded active active    System Slice
+  user.slice                                                        loaded active active    User and Session Slice
+  dbus.socket                                                       loaded active running   D-Bus System Message Bus Socket
+  systemd-initctl.socket                                            loaded active listening initctl Compatibility Named Pipe
+  systemd-journald-audit.socket                                     loaded active running   Journal Audit Socket
+  systemd-journald-dev-log.socket                                   loaded active running   Journal Socket (/dev/log)
+  systemd-journald.socket                                           loaded active running   Journal Socket
+  systemd-udevd-control.socket                                      loaded active running   udev Control Socket
+  systemd-udevd-kernel.socket                                       loaded active running   udev Kernel Socket
+  basic.target                                                      loaded active active    Basic System
+  cryptsetup.target                                                 loaded active active    Local Encrypted Volumes
+  integritysetup.target                                             loaded active active    Local Integrity Protected Volumes
+  local-fs.target                                                   loaded active active    Local File Systems
+  network-pre.target                                                loaded active active    Preparation for Network
+  paths.target                                                      loaded active active    Path Units
+  slices.target                                                     loaded active active    Slice Units
+  sockets.target                                                    loaded active active    Socket Units
+  swap.target                                                       loaded active active    Swaps
+  sysinit.target                                                    loaded active active    System Initialization
+  timers.target                                                     loaded active active    Timer Units
+  veritysetup.target                                                loaded active active    Local Verity Protected Volumes
+  systemd-tmpfiles-clean.timer                                      loaded active waiting   Daily Cleanup of Temporary Directories
+=== END BOOT PROBE ===

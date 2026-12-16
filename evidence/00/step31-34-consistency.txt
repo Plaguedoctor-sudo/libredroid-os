@@ -1,0 +1,6 @@
+# Phase 0.9 step 31/34 consistency
+$ bash scripts/check-step-31.sh
+Step 31 PASS — see evidence/31/check.txt
+$ bash scripts/check-step-34.sh
+Step 34 PASS — see evidence/34/check.txt
+stale note corrected in PRODUCTION_TODO.md line 258

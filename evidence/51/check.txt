@@ -1,0 +1,11 @@
+# Step 51 check — TPM 2.0 /dev/tpmrm0 APDU & fail-closed verification
+UTC: 2026-12-16T05:00:05Z
+--- Check 1: lrd-tpm-enroll & sap_vault fail closed without accessible /dev/tpmrm0 ---
+lrd-tpm-enroll quote without TPM rc=1 (non-zero required)
+sap_vault_init(nonexistent)=-2
+--- Check 2: TPM 2.0 binary APDU wire test (TPM2_CC_PCR_Read & TPM2_CC_GetRandom via PTY) ---
+TPM2_CC_PCR_Read APDU verified: PCR7=b0b1b2b3...cf
+--- Check 3: live /dev/tpmrm0 + tpm2_quote status on host ---
+BLOCKED:tpm2-device (/dev/tpmrm0 not accessible to unprivileged user and tpm2_quote/swtpm absent on host)
+
+PARTIAL PASS (wire protocol + fail-closed verified; live hardware tpm2_quote BLOCKED:tpm2-device).

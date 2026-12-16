@@ -1,6 +1,6 @@
 [Unit]
 Description=LibreDroid shell
-After=network.target graphical.target lrd-bridge.service
+After=network.target systemd-user-sessions.service lrd-bridge.service
 Requires=lrd-bridge.service
 
 [Service]
@@ -10,6 +10,11 @@ TTYPath=/dev/tty7
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=/usr/local/bin/lrd-shell-start
 Restart=always
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
 
 [Install]
 WantedBy=graphical.target

@@ -1,0 +1,18 @@
+{
+  "os_name": "LibreMobile OS",
+  "version": "1.0.0",
+  "architecture": "arm64",
+  "userspace_base": "debian-arm64-extracted",
+  "license": "GPL-3.0",
+  "rootfs_image": "libremobile-arm64-generic.img",
+  "rootfs_sha256": "2c83fda9ba7e3791c0294143cd7108ae519d9b9a4a991c4d740db128ada4da40",
+  "source_date_epoch": 1700000000,
+  "mke2fs_uuid": "6a2659b4-f389-edff-e907-35ebf5f96cef",
+  "debian_snapshot": "20231201T000000Z",
+  "base_packages_file": "usr/share/doc/libremobile/base-packages.txt",
+  "proprietary_blobs_in_rootfs": false,
+  "supported_profiles": [
+    "vidofnir (Volla Phone X23)",
+    "OP5DA6L1 (OnePlus Pad Go)"
+  ]
+}

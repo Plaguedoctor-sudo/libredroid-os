@@ -1,0 +1,5 @@
+# Step 57 check — Chromium seccomp profile free of contradictory rules
+UTC: 2026-12-14T18:26:47Z
+Verified 52 unconditional syscalls, 5 arg-restricted syscalls, 0 contradictions.
+
+PASS: Seccomp profile has zero contradictory rules and W^X / CLONE_NEWUSER constraints match launcher.

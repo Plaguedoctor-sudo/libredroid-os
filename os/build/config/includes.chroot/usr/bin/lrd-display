@@ -20,8 +20,12 @@ fi
 
 CONFIG_FILE="$STATE_DIR/config.json"
 
+simulate_enabled() {
+    [ "${LRD_SIMULATE:-0}" = "1" ]
+}
+
 get_output_name() {
-    if command -v wlr-randr >/dev/null 2>&1; then
+    if command -v wlr-randr >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
         local wlr_out
         wlr_out=$(wlr-randr 2>/dev/null | grep -m1 "^[A-Za-z0-9-]" | awk '{print $1}')
         if [ -n "$wlr_out" ]; then
@@ -35,17 +39,30 @@ get_output_name() {
             return 0
         fi
     done
-    echo "eDP-1"
+    if simulate_enabled; then
+        echo "eDP-1"
+        return 0
+    fi
+    return 1
 }
 
 set_scale() {
     local scale="${2:-1.5}"
     local out
-    out=$(get_output_name)
+    if ! out=$(get_output_name); then
+        echo "ERROR: No active Wayland output or connected DRM display (set LRD_SIMULATE=1 for test simulation)." >&2
+        return 1
+    fi
 
     echo "[*] Setting display scale to ${scale}x on output '$out'..."
-    if command -v wlr-randr >/dev/null 2>&1; then
-        wlr-randr --output "$out" --scale "$scale" 2>/dev/null || true
+    local simulated=false
+    if command -v wlr-randr >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        wlr-randr --output "$out" --scale "$scale"
+    elif simulate_enabled; then
+        simulated=true
+    else
+        echo "ERROR: wlr-randr/WAYLAND_DISPLAY unavailable to apply display scale (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
 
     local current_hz="60"
@@ -58,7 +75,8 @@ set_scale() {
   "output": "$out",
   "scale": $scale,
   "refresh_hz": $current_hz,
-  "hidpi_active": true
+  "hidpi_active": true,
+  "simulated": $simulated
 }
 EOF
     echo "[+] Display scale applied: ${scale}x"
@@ -67,12 +85,20 @@ EOF
 set_refresh_rate() {
     local hz="${2:-120}"
     local out
-    out=$(get_output_name)
+    if ! out=$(get_output_name); then
+        echo "ERROR: No active Wayland output or connected DRM display (set LRD_SIMULATE=1 for test simulation)." >&2
+        return 1
+    fi
 
     echo "[*] Switching display refresh rate to ${hz}Hz on output '$out'..."
-    if command -v wlr-randr >/dev/null 2>&1; then
-        # Query current mode and apply new refresh rate
-        wlr-randr --output "$out" --mode "1080x2400@${hz}Hz" 2>/dev/null || true
+    local simulated=false
+    if command -v wlr-randr >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        wlr-randr --output "$out" --mode "1080x2400@${hz}Hz"
+    elif simulate_enabled; then
+        simulated=true
+    else
+        echo "ERROR: wlr-randr/WAYLAND_DISPLAY unavailable to apply refresh rate (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
 
     local current_scale="1.5"
@@ -85,7 +111,8 @@ set_refresh_rate() {
   "output": "$out",
   "scale": $current_scale,
   "refresh_hz": $hz,
-  "smooth_touch_active": true
+  "smooth_touch_active": true,
+  "simulated": $simulated
 }
 EOF
     echo "[+] Refresh rate switched: ${hz}Hz"
@@ -93,14 +120,20 @@ EOF
 
 show_status() {
     local out
-    out=$(get_output_name)
+    if ! out=$(get_output_name); then
+        echo "ERROR: No active Wayland display or connected DRM output (set LRD_SIMULATE=1)." >&2
+        return 1
+    fi
     echo "=== LibreDroid Wayland HiDPI Display Status ==="
     echo "Active Output: $out"
     if [ -f "$CONFIG_FILE" ]; then
         cat "$CONFIG_FILE"
+    elif simulate_enabled; then
+        echo "Scale:         1.5x (Simulated HiDPI Mobile)"
+        echo "Refresh Rate:  120Hz (Simulated)"
     else
-        echo "Scale:         1.5x (HiDPI Mobile)"
-        echo "Refresh Rate:  120Hz (Ultra-smooth touch response)"
+        echo "ERROR: No display state recorded and no Wayland output configured (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
 }
 

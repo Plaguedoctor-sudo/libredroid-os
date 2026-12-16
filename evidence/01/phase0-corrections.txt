@@ -1,0 +1,22 @@
+# Step 01 evidence corrections — Phase 0 (2026-12-16)
+
+The original step-01 inventory files are retained as the historical baseline.
+The following lines are no longer true after Phase 0 truth repair and the
+2026-12-14 artifact regeneration:
+
+1. `dist.sha256` — the 2026-11-29 hashes no longer matched the current
+   artifacts. Refreshed in `dist.sha256` (37 current files); verification in
+   `phase0-refresh.txt`. `files.txt` refreshed to 9 image records.
+2. `blob-inventory.txt` stated: "release-manifest.json currently claims
+   proprietary_vendor_blobs: 0 (FALSE)". That false claim was removed in Phase
+   0 (0.1); see `evidence/00/manifest-fix.txt`. The underlying fact is unchanged:
+   stock `boot`/`vendor_boot` carry vendor `.ko` modules and firmware blobs.
+3. `absent-subsystems.txt` stated "signing: no signatures in dist-release".
+   This is stale: `dist-release/` now has 15 GPG signatures and
+   `bash scripts/sign-release.sh verify dist-release` passes. See
+   `evidence/00/signing-verify.txt`.
+4. `absent-subsystems.txt` stated "CI: no .github/workflows". Stale:
+   `.github/workflows/ci.yml` and `build-and-ci.yml` exist (step 99).
+5. `absent-subsystems.txt` remains accurate for mobile hardware subsystems
+   (compositor, IME, audio, cellular, camera, Wi-Fi/BT/GNSS, Waydroid,
+   notifications) — these are still ABSENT/SIM on the ARM target.

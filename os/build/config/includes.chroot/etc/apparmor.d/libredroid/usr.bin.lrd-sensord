@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for lrd-sensord (hardware sensor aggregator)
+#include <tunables/global>
+
+profile lrd-sensord /usr/bin/lrd-sensord flags=(attach_disconnected) {
+  #include <abstractions/base>
+
+  /sys/bus/iio/devices/** r,
+  /dev/input/event[0-9]* r,
+  /sys/class/input/** r,
+
+  /run/libredroid/sensors.sock rw,
+  owner /run/libredroid/ r,
+  /etc/libredroid/sensors/** r,
+
+  /run/systemd/journal/socket w,
+
+  deny network,
+  deny capability sys_admin,
+  deny capability sys_rawio,
+  deny ptrace,
+}

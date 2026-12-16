@@ -1,0 +1,1 @@
+/run/lrd/boot-probe.sh: 4: dmesg: not found

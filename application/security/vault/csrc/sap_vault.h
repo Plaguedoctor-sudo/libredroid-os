@@ -18,6 +18,7 @@ typedef enum {
     SAP_VAULT_ERR_PCR_MISMATCH = -3,
     SAP_VAULT_ERR_INVALID_PARAM = -4,
     SAP_VAULT_ERR_CRYPTO_FAIL = -5,
+    SAP_VAULT_ERR_REPLAY = -6,
 } sap_vault_err_t;
 
 typedef enum {

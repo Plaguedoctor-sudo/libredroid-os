@@ -174,56 +174,208 @@ function authCheck(req, url) {
     if (!allowed) return { ok: false, code: 403, why: `bad origin ${origin}` };
   }
 
-  // Token: FAIL-CLOSED on mutating endpoints and sensitive operations with constant-time comparison
+  // App-scoped token check vs global root bridge token
+  const appHeaderId = req.headers['x-lrd-app-id'] || url.searchParams.get('appId') || '';
+  const appHeaderTok = req.headers['x-lrd-app-token'] || '';
+  const bearerTok = req.headers['x-lrd-token'] || url.searchParams.get('token') || '';
+  const hasAppCreds = Boolean(appHeaderId || appHeaderTok || (typeof bearerTok === 'string' && bearerTok.startsWith('lrdapp.')));
+
+  if (hasAppCreds) {
+    return { ok: true, isAppRequest: true };
+  }
+
+  // Global bridge token: FAIL-CLOSED on mutating endpoints and sensitive operations with constant-time comparison
   const mutating = req.method !== 'GET' && req.method !== 'HEAD';
   const exempt = url.pathname === '/healthz' || url.pathname === '/api/events' || url.pathname === '/api/shell/health';
   if (mutating && !exempt) {
     const token = getAuthToken();
-    const got = req.headers['x-lrd-token'] || url.searchParams.get('token');
-    if (!token || !got || !safeCompare(got, token)) {
+    if (!token || !bearerTok || !safeCompare(bearerTok, token)) {
       return { ok: false, code: 401, why: 'unauthorized: valid x-lrd-token required' };
     }
   }
-  return { ok: true };
+  return { ok: true, isAppRequest: false };
 }
 
-// App scoping
-const APP_TOKENS = new Map();   // appId -> { token, allow: [regex], deny: [] }
-const DEFAULT_APP_ALLOW = [
-  /^\/api\/host\/caps$/,
-  /^\/api\/waydroid\//,
-  /^\/api\/files\//,
-  /^\/api\/storage\//,
-  /^\/api\/status$/,
-  /^\/api\/hardware\//,
-  /^\/api\/network\//,
-  /^\/api\/settings\//,
+// Per-app scoped bridge tokens & capability/permission enforcement (Steps 59 & 98)
+const APP_TOKENS = new Map();   // appId -> { token, capabilities: Set<string>, allow: [regex] }
+const APP_CAPABILITIES = {
+  caps: [/^\/api\/host\/caps$/, /^\/api\/status$/],
+  storage: [/^\/api\/storage\/(list|create|file)$/],
+  contacts: [/^\/api\/contacts\//],
+  calendar: [/^\/api\/calendar\//],
+  photos: [/^\/api\/photos\//],
+  camera: [/^\/api\/camera\//],
+  microphone: [/^\/api\/audio(\/.*)?$/],
+  location: [/^\/api\/location(\/.*)?$/],
+  notifications: [/^\/api\/notifications(\/|$)/],
+  telephony: [/^\/api\/telephony\//],
+  hardware: [/^\/api\/hardware\/status$/, /^\/api\/audio$/, /^\/api\/weather$/],
+  browser: [/^\/api\/browser\/open$/],
+  waydroid: [/^\/api\/waydroid\/(apps|status)$/, /^\/api\/sap\/apps$/],
+};
+const PRIVILEGED_ENDPOINTS = [
+  /^\/api\/host\/exec/,
+  /^\/api\/install\//,
+  /^\/api\/processes\/.*\/kill$/,
   /^\/api\/security\//,
-  /^\/api\/telephony\//,
-  /^\/api\/weather$/,
-  /^\/api\/contacts\//,
-  /^\/api\/photos\//,
   /^\/api\/domains/,
-  /^\/api\/trackers$/,
-  /^\/api\/processes/,
-  /^\/api\/audio$/,
-  /^\/api\/browser\//,
+  /^\/api\/app\//,
+  /^\/api\/permissions(\/.*)?$/,
+  /^\/api\/pim\//,
+  /^\/api\/device\//,
+  /^\/api\/system\//,
+  /^\/api\/ota\/(apply|rollback)$/,
+  /^\/api\/rpc$/,
+  /^\/api\/waydroid\/(launch|install|upload|uninstall)$/,
+  /^\/api\/sap\/(inspect|install|launch)$/,
 ];
+const RUNTIME_PERMISSIONS = ['camera', 'microphone', 'location', 'contacts', 'calendar', 'storage'];
+const SENSOR_PROMPT_DEFAULTS = new Set(['camera', 'microphone', 'location']);
+const PATH_PERMISSION_MAP = [
+  [/^\/api\/camera\//, 'camera'],
+  [/^\/api\/audio(\/.*)?$/, 'microphone'],
+  [/^\/api\/location(\/.*)?$/, 'location'],
+  [/^\/api\/contacts\//, 'contacts'],
+  [/^\/api\/calendar\//, 'calendar'],
+  [/^\/api\/storage\//, 'storage'],
+];
+const PERMISSIONS_FILE = path.join(HOME, 'permissions.json');
+const PERMISSION_PROMPTS = [];
 
-function registerApp(appId, allow = DEFAULT_APP_ALLOW) {
-  const token = crypto.randomBytes(24).toString('base64url');
-  APP_TOKENS.set(appId, { token, allow, deny: [] });
-  return token;
+function loadPermissionsStore() {
+  try {
+    if (fs.existsSync(PERMISSIONS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(PERMISSIONS_FILE, 'utf8'));
+      if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+    }
+  } catch {}
+  return {};
+}
+
+function savePermissionsStore(store) {
+  fs.mkdirSync(path.dirname(PERMISSIONS_FILE), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(PERMISSIONS_FILE, JSON.stringify(store, null, 2), { encoding: 'utf8', mode: 0o600 });
+}
+
+function ensureAppPermissionRecord(appId, initialCaps = []) {
+  const store = loadPermissionsStore();
+  const existing = store[appId] || {};
+  const rec = {};
+  for (const perm of RUNTIME_PERMISSIONS) {
+    if (existing[perm]) {
+      rec[perm] = existing[perm];
+    } else if (SENSOR_PROMPT_DEFAULTS.has(perm)) {
+      rec[perm] = 'prompt'; // Sensor permissions always fail closed until explicitly granted
+    } else {
+      rec[perm] = initialCaps.includes(perm) ? 'granted' : 'prompt';
+    }
+  }
+  store[appId] = rec;
+  savePermissionsStore(store);
+  return rec;
+}
+
+function getAppPermissionState(appId, perm) {
+  const store = loadPermissionsStore();
+  return store[appId]?.[perm] || 'prompt';
+}
+
+function recordPermissionPrompt(appId, permission, state) {
+  PERMISSION_PROMPTS.unshift({ appId, permission, state, at: new Date().toISOString() });
+  if (PERMISSION_PROMPTS.length > 50) PERMISSION_PROMPTS.length = 50;
+}
+
+function registerApp(appId, capabilities = ['caps']) {
+  if (!/^[a-zA-Z0-9._-]{1,64}$/.test(appId)) {
+    throw new Error('invalid appId');
+  }
+  const caps = Array.isArray(capabilities) && capabilities.length ? capabilities : ['caps'];
+  const validCaps = new Set();
+  const allow = [];
+  for (const cap of caps) {
+    const patterns = APP_CAPABILITIES[cap];
+    if (!patterns) throw new Error(`unknown or privileged capability: ${cap}`);
+    validCaps.add(cap);
+    allow.push(...patterns);
+  }
+  const secret = crypto.randomBytes(24).toString('base64url');
+  const token = `lrdapp.${appId}.${secret}`;
+  APP_TOKENS.set(appId, { token, capabilities: validCaps, allow });
+  ensureAppPermissionRecord(appId, Array.from(validCaps));
+  return { token, capabilities: Array.from(validCaps) };
+}
+
+function isAppStoragePathAllowed(appId, rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  const normalized = path.posix.normalize(rawPath);
+  const basePrefix = `/storage/emulated/0/Apps/${appId}`;
+  return normalized === basePrefix || normalized.startsWith(`${basePrefix}/`);
+}
+
+function parseAppTokenSubject(tok) {
+  if (typeof tok !== 'string' || !tok.startsWith('lrdapp.')) return '';
+  const lastDot = tok.lastIndexOf('.');
+  if (lastDot <= 'lrdapp.'.length) return '';
+  return tok.slice('lrdapp.'.length, lastDot);
 }
 
 function appAuth(req, url) {
-  const appId = req.headers['x-lrd-app-id'] || url.searchParams.get('appId');
-  if (!appId) return { ok: true };
+  const hdrAppId = req.headers['x-lrd-app-id'] || url.searchParams.get('appId') || '';
+  const hdrAppTok = req.headers['x-lrd-app-token'] || '';
+  const bearerTok = req.headers['x-lrd-token'] || url.searchParams.get('token') || '';
+  const presentedTok = hdrAppTok || (typeof bearerTok === 'string' && bearerTok.startsWith('lrdapp.') ? bearerTok : '');
+
+  let appId = hdrAppId;
+  if (!appId && presentedTok.startsWith('lrdapp.')) {
+    appId = parseAppTokenSubject(presentedTok);
+  }
+  if (!appId && !presentedTok) return { ok: true, ctx: null };
+  if (!appId || !presentedTok) return { ok: false, code: 401, why: 'missing appId or app token' };
+
+  if (presentedTok.startsWith('lrdapp.')) {
+    const tokAppId = parseAppTokenSubject(presentedTok);
+    if (!tokAppId || tokAppId !== appId) {
+      return { ok: false, code: 401, why: 'appId does not match app token subject' };
+    }
+  }
+
   const rec = APP_TOKENS.get(appId);
-  if (!rec) return { ok: false, code: 403, why: `unknown app ${appId}` };
-  if (req.headers['x-lrd-app-token'] !== rec.token) return { ok: false, code: 401, why: 'bad app token' };
-  if (!rec.allow.some((r) => r.test(url.pathname))) return { ok: false, code: 403, why: 'path not allowed for this app' };
-  return { ok: true };
+  if (!rec) return { ok: false, code: 401, why: `unknown or revoked app ${appId}` };
+  if (!safeCompare(presentedTok, rec.token)) return { ok: false, code: 401, why: 'bad app token' };
+  if (PRIVILEGED_ENDPOINTS.some((r) => r.test(url.pathname))) {
+    return { ok: false, code: 403, why: `privileged endpoint denied for app ${appId}` };
+  }
+  if (!rec.allow.some((r) => r.test(url.pathname))) {
+    return { ok: false, code: 403, why: `capability denied for app ${appId} on ${url.pathname}` };
+  }
+  if (url.pathname.startsWith('/api/storage/') && req.method === 'GET') {
+    const reqPath = url.searchParams.get('path') || '';
+    if (!isAppStoragePathAllowed(appId, reqPath)) {
+      return { ok: false, code: 403, why: `cross-app storage path denied for ${appId}` };
+    }
+  }
+  for (const [rx, perm] of PATH_PERMISSION_MAP) {
+    if (rx.test(url.pathname)) {
+      const state = getAppPermissionState(appId, perm);
+      if (state !== 'granted') {
+        if (state === 'prompt') recordPermissionPrompt(appId, perm, state);
+        return {
+          ok: false,
+          code: 403,
+          why: `PERMISSION_DENIED: runtime permission '${perm}' is ${state} for ${appId}`,
+          extra: {
+            error: 'PERMISSION_DENIED',
+            deniedPath: 'runtime_permission_denied',
+            permission: perm,
+            state,
+            appId,
+          },
+        };
+      }
+      break;
+    }
+  }
+  return { ok: true, ctx: { appId, capabilities: rec.capabilities } };
 }
 
 // CORS so the shell (and only the shell) can read responses
@@ -233,8 +385,8 @@ function cors(req, res) {
   const h = (() => { try { return new URL(o).hostname; } catch { return ''; } })();
   if (h === '127.0.0.1' || h === 'localhost' || ALLOW_ORIGINS.includes(o)) {
     res.setHeader('access-control-allow-origin', o);
-    res.setHeader('access-control-allow-headers', 'content-type,x-lrd-token');
-    res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+    res.setHeader('access-control-allow-headers', 'content-type,x-lrd-token,x-lrd-app-id,x-lrd-app-token');
+    res.setHeader('access-control-allow-methods', 'GET,POST,PUT,DELETE,OPTIONS');
     res.setHeader('vary', 'origin');
   }
 }
@@ -426,7 +578,7 @@ function formatDate(mtime) {
     d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-/* ---------- Device Address Book Contacts ---------- */
+/* ---------- Device Address Book Contacts & CardDAV Sync (Step 97) ---------- */
 const CONTACTS_FILE = path.join(HOME, 'contacts.json');
 function getDeviceContacts() {
   if (fs.existsSync(CONTACTS_FILE)) {
@@ -435,21 +587,15 @@ function getDeviceContacts() {
       if (Array.isArray(data.contacts)) return data.contacts;
     } catch {}
   }
-  const defaults = [
-    { id: '1', name: 'Alice (GrapheneOS Dev)', number: '+1 555-0199', avatarColor: '#3b82f6' },
-    { id: '2', name: 'Bob (Tor Project Core)', number: '+1 555-0142', avatarColor: '#10b981' },
-    { id: '3', name: 'Charlie (seL4 Verification)', number: '+1 555-0188', avatarColor: '#8b5cf6' },
-    { id: '4', name: 'Diana (Nextcloud Admin)', number: '+1 555-0177', avatarColor: '#f59e0b' },
-    { id: '5', name: 'Emergency Services (E911)', number: '911', avatarColor: '#ef4444' },
-  ];
-  try {
-    fs.mkdirSync(path.dirname(CONTACTS_FILE), { recursive: true });
-    fs.writeFileSync(CONTACTS_FILE, JSON.stringify({ contacts: defaults }, null, 2), 'utf8');
-  } catch {}
-  return defaults;
+  return [];
 }
 
-/* ---------- Device Calendar Events ---------- */
+function saveDeviceContacts(contacts) {
+  fs.mkdirSync(path.dirname(CONTACTS_FILE), { recursive: true });
+  fs.writeFileSync(CONTACTS_FILE, JSON.stringify({ contacts }, null, 2), 'utf8');
+}
+
+/* ---------- Device Calendar Events & CalDAV Sync (Step 97) ---------- */
 const CALENDAR_FILE = path.join(HOME, 'calendar.json');
 function getDeviceCalendarEvents() {
   if (fs.existsSync(CALENDAR_FILE)) {
@@ -458,42 +604,263 @@ function getDeviceCalendarEvents() {
       if (Array.isArray(data.events)) return data.events;
     } catch {}
   }
-  const now = new Date();
-  const defaults = [
-    {
-      id: 'evt_1',
-      calendarId: 'cal_default',
-      title: 'LibreDroid System Verification',
-      description: 'Bare-metal kernel & Wayland convergence check',
-      startTime: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0).toISOString(),
-      endTime: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 11, 0).toISOString(),
-      allDay: false,
-      status: 'confirmed',
-      color: '#3b82f6',
-      reminders: [{ method: 'notification', minutesBefore: 15 }],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    },
-    {
-      id: 'evt_2',
-      calendarId: 'cal_default',
-      title: 'Decentralized Mesh Sync',
-      description: 'Peer-to-peer data sync over local sovereign radio',
-      startTime: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 14, 30).toISOString(),
-      endTime: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 15, 30).toISOString(),
-      allDay: false,
-      status: 'confirmed',
-      color: '#10b981',
-      reminders: [{ method: 'notification', minutesBefore: 10 }],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }
-  ];
+  return [];
+}
+
+function saveDeviceCalendarEvents(events) {
+  fs.mkdirSync(path.dirname(CALENDAR_FILE), { recursive: true });
+  fs.writeFileSync(CALENDAR_FILE, JSON.stringify({ events }, null, 2), 'utf8');
+}
+
+const PIM_CONFIG_FILE = path.join(HOME, 'pim-config.json');
+function getPimConfig() {
+  let fileCfg = {};
   try {
-    fs.mkdirSync(path.dirname(CALENDAR_FILE), { recursive: true });
-    fs.writeFileSync(CALENDAR_FILE, JSON.stringify({ events: defaults }, null, 2), 'utf8');
+    if (fs.existsSync(PIM_CONFIG_FILE)) {
+      fileCfg = JSON.parse(fs.readFileSync(PIM_CONFIG_FILE, 'utf8')) || {};
+    }
   } catch {}
-  return defaults;
+  return {
+    carddavUrl: process.env.LRD_CARDDAV_URL || fileCfg.carddavUrl || '',
+    caldavUrl: process.env.LRD_CALDAV_URL || fileCfg.caldavUrl || '',
+    username: process.env.LRD_PIM_USER || fileCfg.username || '',
+    password: process.env.LRD_PIM_PASSWORD || fileCfg.password || '',
+    lastCarddavSync: fileCfg.lastCarddavSync || null,
+    lastCaldavSync: fileCfg.lastCaldavSync || null,
+  };
+}
+
+function savePimConfig(partial) {
+  let current = {};
+  try {
+    if (fs.existsSync(PIM_CONFIG_FILE)) {
+      current = JSON.parse(fs.readFileSync(PIM_CONFIG_FILE, 'utf8')) || {};
+    }
+  } catch {}
+  const next = { ...current, ...partial };
+  fs.mkdirSync(path.dirname(PIM_CONFIG_FILE), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(PIM_CONFIG_FILE, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+  return getPimConfig();
+}
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function unfoldDavLines(text) {
+  return String(text || '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+}
+
+function parseVCards(vcfText) {
+  const out = [];
+  let cur = null;
+  for (const rawLine of unfoldDavLines(vcfText)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^BEGIN:VCARD$/i.test(line)) {
+      cur = { id: '', uid: '', name: '', phone: '', number: '', email: '', group: 'Other' };
+      continue;
+    }
+    if (/^END:VCARD$/i.test(line)) {
+      if (cur && (cur.name || cur.phone || cur.email)) {
+        cur.uid = cur.uid || `vcf-${crypto.createHash('sha1').update(`${cur.name}|${cur.phone}|${cur.email}`).digest('hex').slice(0, 12)}`;
+        cur.id = cur.id || cur.uid;
+        out.push(cur);
+      }
+      cur = null;
+      continue;
+    }
+    if (!cur) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const prop = line.slice(0, colon).split(';')[0].toUpperCase();
+    const val = line.slice(colon + 1).trim();
+    if (prop === 'UID') { cur.uid = val; cur.id = val; }
+    else if (prop === 'FN') cur.name = val;
+    else if (prop === 'N' && !cur.name) cur.name = val.split(';').filter(Boolean).reverse().join(' ');
+    else if (prop === 'TEL' && !cur.phone) { cur.phone = val; cur.number = val; }
+    else if (prop === 'EMAIL' && !cur.email) cur.email = val;
+    else if (prop === 'CATEGORIES') cur.group = val.split(',')[0].trim() || 'Other';
+  }
+  return out;
+}
+
+function contactToVCard(c) {
+  const uid = c.uid || c.id || `lrd-${Date.now()}`;
+  const phone = c.phone || c.number || '';
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `UID:${uid}`,
+    `FN:${(c.name || '').replace(/[\r\n]/g, ' ')}`,
+    phone ? `TEL;TYPE=CELL:${phone.replace(/[\r\n]/g, '')}` : '',
+    c.email ? `EMAIL;TYPE=INTERNET:${c.email.replace(/[\r\n]/g, '')}` : '',
+    c.group && c.group !== 'Other' ? `CATEGORIES:${c.group}` : '',
+    'END:VCARD',
+    '',
+  ].filter(Boolean).join('\r\n');
+}
+
+function parseIcalDate(rawVal) {
+  const v = String(rawVal || '').trim();
+  const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/);
+  if (!m) return { date: v.slice(0, 10) || '1970-01-01', time: '09:00', iso: v };
+  const date = `${m[1]}-${m[2]}-${m[3]}`;
+  const time = m[4] ? `${m[4]}:${m[5]}` : '00:00';
+  return { date, time, iso: `${date}T${time}:00` };
+}
+
+function parseICalEvents(icsText) {
+  const out = [];
+  let cur = null;
+  for (const rawLine of unfoldDavLines(icsText)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^BEGIN:VEVENT$/i.test(line)) {
+      cur = { id: '', uid: '', title: '', date: '', time: '09:00', duration: 60, repeat: 'none', reminder: false, color: 'bg-blue-600', description: '' };
+      continue;
+    }
+    if (/^END:VEVENT$/i.test(line)) {
+      if (cur && cur.title) {
+        cur.uid = cur.uid || `ics-${crypto.createHash('sha1').update(`${cur.title}|${cur.date}|${cur.time}`).digest('hex').slice(0, 12)}`;
+        cur.id = cur.id || cur.uid;
+        out.push(cur);
+      }
+      cur = null;
+      continue;
+    }
+    if (!cur) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const prop = line.slice(0, colon).split(';')[0].toUpperCase();
+    const val = line.slice(colon + 1).trim();
+    if (prop === 'UID') { cur.uid = val; cur.id = val; }
+    else if (prop === 'SUMMARY') cur.title = val;
+    else if (prop === 'DESCRIPTION') cur.description = val;
+    else if (prop === 'DTSTART') {
+      const parsed = parseIcalDate(val);
+      cur.date = parsed.date;
+      cur.time = parsed.time;
+    } else if (prop === 'RRULE') {
+      const fm = val.match(/FREQ=(DAILY|WEEKLY|MONTHLY)/i);
+      if (fm) cur.repeat = fm[1].toLowerCase();
+    }
+  }
+  return out;
+}
+
+function eventToICalendar(ev) {
+  const uid = ev.uid || ev.id || `evt-${Date.now()}`;
+  const datePart = String(ev.date || '2026-01-01').replace(/-/g, '');
+  const timePart = `${String(ev.time || '09:00').replace(/:/g, '').slice(0, 4)}00`;
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//LibreDroid OS//CalDAV Client//EN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTART:${datePart}T${timePart}Z`,
+    `SUMMARY:${String(ev.title || '').replace(/[\r\n]/g, ' ')}`,
+    ev.description ? `DESCRIPTION:${String(ev.description).replace(/[\r\n]/g, ' ')}` : '',
+    ev.repeat && ev.repeat !== 'none' ? `RRULE:FREQ=${String(ev.repeat).toUpperCase()}` : '',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].filter(Boolean);
+  return lines.join('\r\n');
+}
+
+function davRequest(urlStr, method, headers = {}, body = null, auth = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const reqHeaders = { ...headers };
+    if (auth.username || auth.password) {
+      const b64 = Buffer.from(`${auth.username || ''}:${auth.password || ''}`).toString('base64');
+      reqHeaders.Authorization = `Basic ${b64}`;
+    }
+    if (body !== null) {
+      reqHeaders['Content-Length'] = Buffer.byteLength(body);
+    }
+    const r = transport.request(parsed, { method, headers: reqHeaders, timeout: 8000 }, (resp) => {
+      let data = '';
+      resp.on('data', (c) => (data += c));
+      resp.on('end', () => resolve({ status: resp.statusCode || 0, headers: resp.headers, body: data }));
+    });
+    r.on('timeout', () => { r.destroy(new Error(`DAV request timeout: ${urlStr}`)); });
+    r.on('error', reject);
+    if (body !== null) r.write(body);
+    r.end();
+  });
+}
+
+function extractTagPayloads(xml, localTag) {
+  const re = new RegExp(`<(?:[a-zA-Z0-9_-]+:)?${localTag}\\b[^>]*>([\\s\\S]*?)<\\/(?:[a-zA-Z0-9_-]+:)?${localTag}>`, 'gi');
+  const results = [];
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    results.push(decodeXmlEntities(m[1]).trim());
+  }
+  return results;
+}
+
+async function syncDavCollection({ collectionUrl, auth, propTag, ext, xmlPropBody, parseItems, toPayload, localItems }) {
+  const resp = await davRequest(collectionUrl, 'PROPFIND', {
+    Depth: '1',
+    'Content-Type': 'application/xml; charset=utf-8',
+  }, xmlPropBody, auth);
+
+  if (resp.status >= 400 || resp.status === 0) {
+    throw new Error(`DAV PROPFIND failed (${resp.status}) at ${collectionUrl}`);
+  }
+
+  let remotePayloads = extractTagPayloads(resp.body, propTag);
+  if (remotePayloads.length === 0) {
+    // Also check literal VCARD/VCALENDAR blocks if XML namespace wrapper differs, or fetch member hrefs
+    if (resp.body.includes('BEGIN:VCARD') || resp.body.includes('BEGIN:VCALENDAR')) {
+      remotePayloads = [resp.body];
+    } else {
+      const hrefs = extractTagPayloads(resp.body, 'href')
+        .filter((h) => h.toLowerCase().endsWith(ext));
+      for (const href of hrefs) {
+        const itemUrl = new URL(href, collectionUrl).toString();
+        const itemResp = await davRequest(itemUrl, 'GET', {}, null, auth);
+        if (itemResp.status >= 200 && itemResp.status < 300) {
+          remotePayloads.push(itemResp.body);
+        }
+      }
+    }
+  }
+
+  const mergedByUid = new Map();
+  for (const raw of remotePayloads) {
+    for (const item of parseItems(raw)) {
+      mergedByUid.set(item.uid || item.id, { ...item, source: 'dav' });
+    }
+  }
+
+  let pushedCount = 0;
+  for (const local of localItems) {
+    const uid = local.uid || local.id;
+    if (!uid) continue;
+    if (!mergedByUid.has(uid)) {
+      const targetUrl = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(uid)}${ext}`;
+      const putRes = await davRequest(targetUrl, 'PUT', {
+        'Content-Type': ext === '.vcf' ? 'text/vcard; charset=utf-8' : 'text/calendar; charset=utf-8',
+      }, toPayload(local), auth);
+      if (putRes.status >= 200 && putRes.status < 300) {
+        pushedCount += 1;
+      }
+      mergedByUid.set(uid, { ...local, uid });
+    }
+  }
+
+  return { items: Array.from(mergedByUid.values()), fetchedCount: remotePayloads.length, pushedCount };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -525,8 +892,9 @@ const server = http.createServer(async (req, res) => {
   const aa = appAuth(req, parsedUrl);
   if (!aa.ok) {
     res.writeHead(aa.code, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ ok: false, error: aa.why }));
+    return res.end(JSON.stringify({ ok: false, error: aa.why, ...(aa.extra || {}) }));
   }
+  req.lrdApp = aa.ctx || null;
 
   if (pathname === '/api/app/register' && method === 'POST') {
     let body = '';
@@ -535,9 +903,27 @@ const server = http.createServer(async (req, res) => {
       try {
         const json = JSON.parse(body || '{}');
         const appId = json.appId || `app-${crypto.randomUUID().slice(0, 8)}`;
-        const token = registerApp(appId);
+        const caps = json.capabilities || json.scopes || ['caps'];
+        const reg = registerApp(appId, caps);
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, appId, token }));
+        res.end(JSON.stringify({ ok: true, appId, token: reg.token, capabilities: reg.capabilities }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: String(e.message) }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/app/revoke' && method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      try {
+        const json = JSON.parse(body || '{}');
+        const existed = Boolean(json.appId && APP_TOKENS.delete(json.appId));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, revoked: existed, appId: json.appId || null }));
       } catch (e) {
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: String(e.message) }));
@@ -1032,6 +1418,213 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 1.49b OTA Update, A/B Bootcount & Signed Verity Telemetry API (Step 68)
+  function verifyDetachedFileSig(filePath) {
+    if (!fs.existsSync(filePath)) return 'missing';
+    const verityPub = process.env.LRD_VERITY_KEY ||
+      (fs.existsSync('/etc/lrd/keys/verity.pub.pem') ? '/etc/lrd/keys/verity.pub.pem' : resolveRepoPath('keys/verity.pub.pem'));
+    const gpgPub = process.env.LRD_OTA_GPG_PUB || resolveRepoPath('keys/release.pub');
+
+    if (fs.existsSync(`${filePath}.sig`) && fs.existsSync(verityPub)) {
+      try {
+        const keyText = execFileSync('openssl', ['pkey', '-pubin', '-in', verityPub, '-text', '-noout'], { encoding: 'utf8', timeout: 2000 });
+        const m = keyText.match(/\((\d+) bit\)/);
+        if (m) {
+          const expectedBytes = Math.floor(Number(m[1]) / 8);
+          const actualBytes = fs.statSync(`${filePath}.sig`).size;
+          if (actualBytes !== expectedBytes) return 'invalid';
+        }
+        execFileSync('openssl', ['dgst', '-sha256', '-verify', verityPub, '-signature', `${filePath}.sig`, filePath], { stdio: 'ignore', timeout: 2000 });
+        return 'verified';
+      } catch {
+        return 'invalid';
+      }
+    }
+
+    const ascFile = fs.existsSync(`${filePath}.asc`) ? `${filePath}.asc` : (fs.existsSync(`${filePath}.sig`) ? `${filePath}.sig` : null);
+    if (ascFile && fs.existsSync(gpgPub)) {
+      let tmpKr = null;
+      try {
+        const rawSig = fs.readFileSync(ascFile);
+        if (rawSig.includes(Buffer.from('BEGIN PGP SIGNATURE')) && !rawSig.toString('utf8').endsWith('-----END PGP SIGNATURE-----\n')) {
+          return 'invalid';
+        }
+        tmpKr = fs.mkdtempSync(path.join(os.tmpdir(), 'lrd-ota-gpg-'));
+        const krBin = path.join(tmpKr, 'pub.gpg');
+        execFileSync('gpg', ['--dearmor', '-o', krBin, gpgPub], { stdio: 'ignore', timeout: 2000 });
+        execFileSync('gpg', ['--no-default-keyring', '--keyring', krBin, '--verify', ascFile, filePath], { stdio: 'ignore', timeout: 2000 });
+        return 'verified';
+      } catch {
+        return 'invalid';
+      } finally {
+        if (tmpKr) fs.rmSync(tmpKr, { recursive: true, force: true });
+      }
+    }
+    return 'missing';
+  }
+
+  function findLatestOtaManifestFile(storeDir) {
+    const updDir = path.join(storeDir, 'updates');
+    if (fs.existsSync(updDir)) {
+      const files = fs.readdirSync(updDir)
+        .filter((f) => /^lrd-update_.*\.json$/.test(f))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      if (files.length > 0) return path.join(updDir, files[files.length - 1]);
+    }
+    const distManifest = resolveRepoPath('dist-release/release-manifest.json');
+    if (fs.existsSync(distManifest)) return distManifest;
+    return null;
+  }
+
+  function getOtaStatusData() {
+    const storeDir = process.env.LRD_STORE || '/lrdstore';
+    const updateScript = resolveRepoPath('os/update/lrd-update');
+    const verityScript = resolveRepoPath('os/verity/lrd-verity-check');
+    const bootcountBin = process.env.LRD_BOOTCOUNT_BIN ||
+      (fs.existsSync('/usr/sbin/lrd-bootcount') ? '/usr/sbin/lrd-bootcount' : resolveRepoPath('os/boot/lrd-bootcount'));
+    const rollbackScript = resolveRepoPath('os/security/rollback/lrd-rollback');
+
+    const childEnv = {
+      ...process.env,
+      LRD_STORE: storeDir,
+      LRD_BOOTCOUNT_BIN: bootcountBin,
+    };
+
+    let upd = { current_slot: 'a', other_slot: 'b', version: '1.0.0', staged_version: 'none', pending: false };
+    try {
+      const raw = execFileSync('bash', [updateScript, 'status', '--json'], { env: childEnv, encoding: 'utf8', timeout: 3000 });
+      upd = JSON.parse(raw);
+    } catch {}
+
+    let bootcount = null;
+    try {
+      const raw = execFileSync(bootcountBin, ['--status', '--json'], { env: childEnv, encoding: 'utf8', timeout: 3000 });
+      bootcount = JSON.parse(raw);
+    } catch {}
+
+    let verity = { verified: false, rollbackIndex: 0, tier: 0, rootHash: '', buildId: '', reason: 'unavailable' };
+    try {
+      const raw = execFileSync('bash', [verityScript, '--status'], { env: childEnv, encoding: 'utf8', timeout: 3000 });
+      verity = JSON.parse(raw);
+    } catch {}
+
+    let rollbackEnforcement = 'advisory';
+    try {
+      const rbOut = execFileSync('bash', [rollbackScript, 'status'], { env: childEnv, encoding: 'utf8', timeout: 3000 });
+      const m = rbOut.match(/^enforcement:\s*(.+)$/m);
+      if (m) rollbackEnforcement = m[1].trim();
+    } catch {}
+
+    const manifestPath = findLatestOtaManifestFile(storeDir);
+    let latestVersion = upd.version || '1.0.0';
+    let manifestSigStatus = 'missing';
+    let manifestObj = null;
+    if (manifestPath) {
+      manifestSigStatus = verifyDetachedFileSig(manifestPath);
+      try {
+        manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        if (manifestObj.version) latestVersion = String(manifestObj.version);
+      } catch {}
+    }
+
+    const slot = upd.current_slot || (bootcount && bootcount.current) || 'a';
+    const verityMetaPath = process.env.LRD_VERITY_META ||
+      [
+        path.join(storeDir, 'verity', `lrd-verity_${slot}.json`),
+        path.join('/store/verity', `lrd-verity_${slot}.json`),
+        resolveRepoPath(`dist-release/lrd-verity_${slot}.json`),
+      ].find((p) => fs.existsSync(p));
+    const veritySigStatus = verityMetaPath ? verifyDetachedFileSig(verityMetaPath) : 'missing';
+
+    let signatureStatus = 'missing';
+    if (manifestSigStatus === 'invalid' || veritySigStatus === 'invalid') {
+      signatureStatus = 'invalid';
+    } else if (manifestPath && manifestPath.includes(`${path.sep}updates${path.sep}`)) {
+      signatureStatus = manifestSigStatus;
+    } else if (veritySigStatus === 'verified' || manifestSigStatus === 'verified') {
+      signatureStatus = 'verified';
+    }
+
+    const updateAvailable = Boolean(
+      manifestPath &&
+      manifestPath.includes(`${path.sep}updates${path.sep}`) &&
+      latestVersion &&
+      latestVersion !== (upd.version || '1.0.0')
+    );
+
+    return {
+      ok: true,
+      currentVersion: upd.version || '1.0.0',
+      currentSlot: slot,
+      otherSlot: upd.other_slot || (slot === 'a' ? 'b' : 'a'),
+      slotSuffix: (bootcount && bootcount.slot_suffix) || `_${slot}`,
+      stagedVersion: upd.staged_version || 'none',
+      pending: Boolean(upd.pending),
+      updateAvailable,
+      latestVersion,
+      rollbackIndex: Number(verity.rollbackIndex || (manifestObj && manifestObj.rollbackIndex) || 0),
+      rollbackEnforcement,
+      signatureStatus,
+      verityVerified: Boolean(verity.verified),
+      verityTier: Number(verity.tier || 0),
+      rootHash: verity.rootHash || '',
+      buildId: verity.buildId || '',
+      bootcount,
+      manifestPath: manifestPath ? path.basename(manifestPath) : null,
+    };
+  }
+
+  if (pathname === '/api/ota/status' && method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(getOtaStatusData()));
+  }
+
+  if (pathname === '/api/ota/manifest' && method === 'GET') {
+    const storeDir = process.env.LRD_STORE || '/lrdstore';
+    const manifestPath = findLatestOtaManifestFile(storeDir);
+    if (!manifestPath) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, signatureVerified: false, error: 'No OTA or release manifest found' }));
+    }
+    const sigState = verifyDetachedFileSig(manifestPath);
+    if (sigState !== 'verified') {
+      res.writeHead(422, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, signatureVerified: false, signatureStatus: sigState, error: `Manifest signature ${sigState}` }));
+    }
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, signatureVerified: true, signatureStatus: sigState, ...manifest }));
+    } catch (e) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
+  }
+
+  if ((pathname === '/api/ota/apply' || pathname === '/api/ota/rollback') && method === 'POST') {
+    const action = pathname.endsWith('/rollback') ? 'rollback' : 'apply';
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      try {
+        const updateScript = resolveRepoPath('os/update/lrd-update');
+        const bootcountBin = process.env.LRD_BOOTCOUNT_BIN ||
+          (fs.existsSync('/usr/sbin/lrd-bootcount') ? '/usr/sbin/lrd-bootcount' : resolveRepoPath('os/boot/lrd-bootcount'));
+        const out = execFileSync('bash', [updateScript, action], {
+          env: { ...process.env, LRD_NO_REBOOT: '1', LRD_BOOTCOUNT_BIN: bootcountBin },
+          encoding: 'utf8',
+          timeout: 15000,
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, action, output: out.trim(), status: getOtaStatusData() }));
+      } catch (e) {
+        res.writeHead(422, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, action, error: (e.stderr || e.message || String(e)).toString().trim() }));
+      }
+    });
+    return;
+  }
+
   // 1.49 Play Integrity Fix Bridge API
   if (pathname === '/api/security/pif') {
     const pifScript = resolveRepoPath('os/waydroid/lrd-pif-apply');
@@ -1359,8 +1952,12 @@ const server = http.createServer(async (req, res) => {
     req.on('end', () => {
       let body = {};
       try { body = JSON.parse(b || '{}'); } catch {}
-      const folderPath = body.folderPath || '/storage/emulated/0';
+      const folderPath = body.folderPath || (req.lrdApp ? `/storage/emulated/0/Apps/${req.lrdApp.appId}` : '/storage/emulated/0');
       const name = body.name;
+      if (req.lrdApp && !isAppStoragePathAllowed(req.lrdApp.appId, folderPath)) {
+        res.writeHead(403, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: `cross-app storage write denied for ${req.lrdApp.appId}` }));
+      }
       if (!name || name.includes('..') || name.includes('/')) {
         res.writeHead(400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ success: false, error: 'Invalid name' }));
@@ -1892,11 +2489,21 @@ const server = http.createServer(async (req, res) => {
         }
       } catch {}
 
-      const layout = json.layout || 'single';
+      const rawLayout = String(json.layout || 'single').toLowerCase();
+      if (rawLayout !== 'single' && rawLayout !== 'ab') {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: 'Invalid layout: must be "single" or "ab"' }));
+      }
+      const layout = rawLayout;
       const luks = json.luks ? '1' : '0';
-      const hostname = (json.hostname || 'libredroid').replace(/[^a-zA-Z0-9-]/g, '');
-      const username = (json.username || 'lrd').replace(/[^a-z0-9_-]/g, '');
-      const password = json.password || 'libredroid';
+      const recovery = json.recovery === false || json.recovery === '0' ? '0' : '1';
+      const hostname = (json.hostname || 'libredroid').replace(/[^a-zA-Z0-9.-]/g, '') || 'libredroid';
+      const username = (json.username || 'lrd').replace(/[^a-z0-9_-]/g, '') || 'lrd';
+      const password = typeof json.password === 'string' ? json.password : '';
+      if (luks === '1' && password.length < 6) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: 'LUKS2 encryption requires a passphrase of at least 6 characters' }));
+      }
 
       const installerBin = [
         path.join(__dirname, '../os/install/lrd-install'),
@@ -1906,21 +2513,35 @@ const server = http.createServer(async (req, res) => {
         '/usr/bin/lrd-install'
       ].find(p => p && fs.existsSync(p)) || 'lrd-install';
 
-      const args = ['--auto', '--disk', disk, '--layout', layout, '--luks', luks, '--hostname', hostname, '--username', username, '--password', password, '--yes'];
+      const args = [
+        '--auto',
+        '--disk', disk,
+        '--layout', layout,
+        '--luks', luks,
+        '--recovery', recovery,
+        '--hostname', hostname,
+        '--username', username,
+        '--yes'
+      ];
+      if (password) args.push('--password', password);
 
       try {
         if (process.getuid && process.getuid() === 0) {
           const out = execFileSync(installerBin, args, { encoding: 'utf8', timeout: 300000 });
           res.writeHead(200, { 'content-type': 'application/json' });
-          return res.end(JSON.stringify({ ok: true, output: out }));
+          return res.end(JSON.stringify({ ok: true, simulated: false, output: out }));
         } else {
+          const dryOut = execFileSync(installerBin, ['--dry-run', '--disk', disk, '--layout', layout, '--luks', luks, '--recovery', recovery, '--hostname', hostname, '--username', username, ...(password ? ['--password', password] : [])], { encoding: 'utf8', timeout: 10000 });
           res.writeHead(200, { 'content-type': 'application/json' });
           return res.end(JSON.stringify({
             ok: true,
             simulated: true,
-            note: 'Bare-metal installation validated in development sandbox mode',
+            note: 'Pre-flight validated only (bridge is non-root); run sudo lrd-install to write disk',
             targetDisk: disk,
             layout,
+            luks: luks === '1',
+            recovery: recovery === '1',
+            output: dryOut,
             firmware: fs.existsSync('/sys/firmware/efi') ? 'UEFI' : 'Legacy BIOS',
           }));
         }
@@ -1974,7 +2595,145 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  /* ---------- Contacts & Calendar CRUD APIs ---------- */
+  /* ---------- Contacts, Calendar & CardDAV/CalDAV PIM Sync (Step 97) ---------- */
+  if (pathname === '/api/pim/config' && method === 'GET') {
+    const cfg = getPimConfig();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({
+      ok: true,
+      carddavUrl: cfg.carddavUrl,
+      caldavUrl: cfg.caldavUrl,
+      username: cfg.username,
+      hasPassword: Boolean(cfg.password),
+      lastCarddavSync: cfg.lastCarddavSync,
+      lastCaldavSync: cfg.lastCaldavSync,
+    }));
+  }
+
+  if (pathname === '/api/pim/config' && method === 'POST') {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(b || '{}');
+        const next = {};
+        if (typeof body.carddavUrl === 'string') next.carddavUrl = body.carddavUrl.trim();
+        if (typeof body.caldavUrl === 'string') next.caldavUrl = body.caldavUrl.trim();
+        if (typeof body.username === 'string') next.username = body.username.trim();
+        if (typeof body.password === 'string' && body.password.length > 0) next.password = body.password;
+        const cfg = savePimConfig(next);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({
+          ok: true,
+          carddavUrl: cfg.carddavUrl,
+          caldavUrl: cfg.caldavUrl,
+          username: cfg.username,
+          hasPassword: Boolean(cfg.password),
+        }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/pim/carddav/sync' && method === 'POST') {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', async () => {
+      try {
+        const reqBody = b ? JSON.parse(b) : {};
+        const cfg = getPimConfig();
+        const collectionUrl = (reqBody.carddavUrl || cfg.carddavUrl || '').trim();
+        if (!collectionUrl) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ ok: false, error: 'PIM_NOT_CONFIGURED', message: 'CardDAV URL is not configured' }));
+        }
+        const propfindXml = '<?xml version="1.0" encoding="utf-8"?>\n<d:propfind xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><card:address-data/></d:prop></d:propfind>';
+        const resSync = await syncDavCollection({
+          collectionUrl,
+          auth: { username: reqBody.username ?? cfg.username, password: reqBody.password ?? cfg.password },
+          propTag: 'address-data',
+          ext: '.vcf',
+          xmlPropBody: propfindXml,
+          parseItems: parseVCards,
+          toPayload: contactToVCard,
+          localItems: getDeviceContacts(),
+        });
+        saveDeviceContacts(resSync.items);
+        const nowIso = new Date().toISOString();
+        savePimConfig({ lastCarddavSync: nowIso });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({
+          ok: true,
+          contacts: resSync.items,
+          fetchedCount: resSync.fetchedCount,
+          pushedCount: resSync.pushedCount,
+          lastSync: nowIso,
+        }));
+      } catch (e) {
+        res.writeHead(502, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/pim/caldav/sync' && method === 'POST') {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', async () => {
+      try {
+        const reqBody = b ? JSON.parse(b) : {};
+        const cfg = getPimConfig();
+        const collectionUrl = (reqBody.caldavUrl || cfg.caldavUrl || '').trim();
+        if (!collectionUrl) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ ok: false, error: 'PIM_NOT_CONFIGURED', message: 'CalDAV URL is not configured' }));
+        }
+        const propfindXml = '<?xml version="1.0" encoding="utf-8"?>\n<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop></d:propfind>';
+        const resSync = await syncDavCollection({
+          collectionUrl,
+          auth: { username: reqBody.username ?? cfg.username, password: reqBody.password ?? cfg.password },
+          propTag: 'calendar-data',
+          ext: '.ics',
+          xmlPropBody: propfindXml,
+          parseItems: parseICalEvents,
+          toPayload: eventToICalendar,
+          localItems: getDeviceCalendarEvents(),
+        });
+        saveDeviceCalendarEvents(resSync.items);
+        const nowIso = new Date().toISOString();
+        savePimConfig({ lastCaldavSync: nowIso });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({
+          ok: true,
+          events: resSync.items,
+          fetchedCount: resSync.fetchedCount,
+          pushedCount: resSync.pushedCount,
+          lastSync: nowIso,
+        }));
+      } catch (e) {
+        res.writeHead(502, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/contacts/export.vcf' && method === 'GET') {
+    const vcf = getDeviceContacts().map(contactToVCard).join('');
+    res.writeHead(200, { 'content-type': 'text/vcard; charset=utf-8' });
+    return res.end(vcf);
+  }
+
+  if (pathname === '/api/calendar/export.ics' && method === 'GET') {
+    const ics = getDeviceCalendarEvents().map(eventToICalendar).join('\r\n');
+    res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8' });
+    return res.end(ics);
+  }
+
   if (pathname === '/api/contacts/list' && method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, contacts: getDeviceContacts() }));
@@ -1987,11 +2746,16 @@ const server = http.createServer(async (req, res) => {
       try {
         const contact = JSON.parse(b || '{}');
         if (!contact.id) contact.id = 'c_' + Date.now();
+        contact.uid = contact.uid || contact.id;
+        contact.phone = contact.phone || contact.number || '';
+        contact.number = contact.phone;
+        contact.email = contact.email || '';
+        contact.group = contact.group || 'Other';
         contact.createdAt = contact.createdAt || Date.now();
         contact.updatedAt = Date.now();
         const current = getDeviceContacts();
         current.push(contact);
-        fs.writeFileSync(CONTACTS_FILE, JSON.stringify({ contacts: current }, null, 2), 'utf8');
+        saveDeviceContacts(current);
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(contact));
       } catch (e) {
@@ -2003,17 +2767,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/contacts/') && (method === 'PUT' || method === 'POST')) {
-    const id = pathname.replace('/api/contacts/', '');
+    const id = decodeURIComponent(pathname.replace('/api/contacts/', ''));
     let b = '';
     req.on('data', (c) => (b += c));
     req.on('end', () => {
       try {
         const updates = JSON.parse(b || '{}');
         const current = getDeviceContacts();
-        const idx = current.findIndex(c => c.id === id);
+        const idx = current.findIndex(c => c.id === id || c.uid === id);
         if (idx >= 0) {
           current[idx] = { ...current[idx], ...updates, updatedAt: Date.now() };
-          fs.writeFileSync(CONTACTS_FILE, JSON.stringify({ contacts: current }, null, 2), 'utf8');
+          if (updates.phone !== undefined) current[idx].number = updates.phone;
+          saveDeviceContacts(current);
           res.writeHead(200, { 'content-type': 'application/json' });
           return res.end(JSON.stringify(current[idx]));
         } else {
@@ -2029,10 +2794,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/contacts/') && method === 'DELETE') {
-    const id = pathname.replace('/api/contacts/', '');
+    const id = decodeURIComponent(pathname.replace('/api/contacts/', ''));
     const current = getDeviceContacts();
-    const filtered = current.filter(c => c.id !== id);
-    fs.writeFileSync(CONTACTS_FILE, JSON.stringify({ contacts: filtered }, null, 2), 'utf8');
+    const filtered = current.filter(c => c.id !== id && c.uid !== id);
+    saveDeviceContacts(filtered);
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, deleted: id }));
   }
@@ -2049,11 +2814,12 @@ const server = http.createServer(async (req, res) => {
       try {
         const ev = JSON.parse(b || '{}');
         if (!ev.id) ev.id = 'evt_' + Date.now();
+        ev.uid = ev.uid || ev.id;
         ev.createdAt = ev.createdAt || Date.now();
         ev.updatedAt = Date.now();
         const current = getDeviceCalendarEvents();
         current.push(ev);
-        fs.writeFileSync(CALENDAR_FILE, JSON.stringify({ events: current }, null, 2), 'utf8');
+        saveDeviceCalendarEvents(current);
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(ev));
       } catch (e) {
@@ -2065,17 +2831,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/calendar/events/') && (method === 'PUT' || method === 'POST')) {
-    const id = pathname.replace('/api/calendar/events/', '');
+    const id = decodeURIComponent(pathname.replace('/api/calendar/events/', ''));
     let b = '';
     req.on('data', (c) => (b += c));
     req.on('end', () => {
       try {
         const updates = JSON.parse(b || '{}');
         const current = getDeviceCalendarEvents();
-        const idx = current.findIndex(e => e.id === id);
+        const idx = current.findIndex(e => e.id === id || e.uid === id);
         if (idx >= 0) {
           current[idx] = { ...current[idx], ...updates, updatedAt: Date.now() };
-          fs.writeFileSync(CALENDAR_FILE, JSON.stringify({ events: current }, null, 2), 'utf8');
+          saveDeviceCalendarEvents(current);
           res.writeHead(200, { 'content-type': 'application/json' });
           return res.end(JSON.stringify(current[idx]));
         } else {
@@ -2091,12 +2857,121 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/calendar/events/') && method === 'DELETE') {
-    const id = pathname.replace('/api/calendar/events/', '');
+    const id = decodeURIComponent(pathname.replace('/api/calendar/events/', ''));
     const current = getDeviceCalendarEvents();
-    const filtered = current.filter(e => e.id !== id);
-    fs.writeFileSync(CALENDAR_FILE, JSON.stringify({ events: filtered }, null, 2), 'utf8');
+    const filtered = current.filter(e => e.id !== id && e.uid !== id);
+    saveDeviceCalendarEvents(filtered);
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, deleted: id }));
+  }
+
+  /* ---------- Runtime Permissions, Hardware Camera/Location & SBOM APIs (Step 98) ---------- */
+  if (pathname === '/api/permissions' && method === 'GET') {
+    const store = loadPermissionsStore();
+    const apps = Object.entries(store).map(([appId, permissions]) => ({
+      appId,
+      permissions,
+      registered: APP_TOKENS.has(appId),
+    }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true, permissionsList: RUNTIME_PERMISSIONS, apps, prompts: PERMISSION_PROMPTS }));
+  }
+
+  if (pathname.startsWith('/api/permissions/') && method === 'POST') {
+    const targetApp = decodeURIComponent(pathname.replace('/api/permissions/', ''));
+    if (!/^[a-zA-Z0-9._-]{1,64}$/.test(targetApp)) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: 'Invalid appId' }));
+    }
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(b || '{}');
+        const store = loadPermissionsStore();
+        const rec = ensureAppPermissionRecord(targetApp, []);
+        const validStates = new Set(['granted', 'denied', 'prompt']);
+        if (body.permission && validStates.has(body.state) && RUNTIME_PERMISSIONS.includes(body.permission)) {
+          rec[body.permission] = body.state;
+        } else if (body.permissions && typeof body.permissions === 'object') {
+          for (const [k, v] of Object.entries(body.permissions)) {
+            if (RUNTIME_PERMISSIONS.includes(k) && validStates.has(v)) rec[k] = v;
+          }
+        } else {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ ok: false, error: 'Expected { permission, state } or { permissions }' }));
+        }
+        store[targetApp] = rec;
+        savePermissionsStore(store);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, appId: targetApp, permissions: rec }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/camera/capture' && method === 'GET') {
+    try {
+      const capPath = path.join(HOME, 'camera-capture.jpg');
+      const raw = execFileSync('bash', [resolveRepoPath('os/camera/lrd-cam'), 'capture', capPath], {
+        encoding: 'utf8',
+        timeout: 4000,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({
+        ok: true,
+        path: capPath,
+        simulated: process.env.LRD_SIMULATE === '1',
+        raw: raw.trim(),
+      }));
+    } catch {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: 'NO_CAMERA_HARDWARE',
+        message: 'No physical camera device available; synthetic fallback disabled without LRD_SIMULATE=1',
+      }));
+    }
+  }
+
+  if (pathname === '/api/location/current' && method === 'GET') {
+    if (process.env.LRD_SIMULATE === '1') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, latitude: 0, longitude: 0, source: 'LRD_SIMULATE=1', simulated: true }));
+    }
+    res.writeHead(503, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({
+      ok: false,
+      error: 'NO_GNSS_HARDWARE',
+      message: 'No GNSS/GPS receiver available; set LRD_SIMULATE=1 for test simulation',
+    }));
+  }
+
+  if (pathname === '/api/system/sbom' && method === 'GET') {
+    try {
+      const sbomCandidates = [
+        path.join(REPO_ROOT, 'dist-release', 'sbom.json'),
+        path.join(REPO_ROOT, 'build', 'sbom.json'),
+        '/opt/libredroid/sbom.json',
+      ];
+      let sbomPath = sbomCandidates.find((p) => fs.existsSync(p));
+      if (!sbomPath) {
+        const genScript = resolveRepoPath('scripts/generate-sbom.py');
+        const outFile = path.join(HOME, 'sbom.json');
+        execFileSync('python3', [genScript, '--output', outFile], { timeout: 5000, stdio: 'ignore' });
+        sbomPath = outFile;
+      }
+      const sbom = JSON.parse(fs.readFileSync(sbomPath, 'utf8'));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, path: sbomPath, sbom }));
+    } catch (e) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
   }
 
   if (pathname === '/api/photos/list' && method === 'GET') {
@@ -2314,14 +3189,23 @@ const server = http.createServer(async (req, res) => {
         muted: false,
       }));
     } catch {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      if (process.env.LRD_SIMULATE === '1') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({
+          ok: true,
+          activeRoute: 'speaker',
+          ducking: false,
+          aecEngine: 'WebRTC (simulated)',
+          simulated: true,
+          volume: 80,
+          muted: false,
+        }));
+      }
+      res.writeHead(503, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({
-        ok: true,
-        activeRoute: 'speaker',
-        ducking: false,
-        aecEngine: 'WebRTC (simulated)',
-        volume: 80,
-        muted: false,
+        ok: false,
+        error: 'NO_AUDIO_HARDWARE',
+        message: 'No active ALSA/PipeWire audio server; set LRD_SIMULATE=1 for test simulation',
       }));
     }
   }

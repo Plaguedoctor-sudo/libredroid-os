@@ -23,6 +23,17 @@ In accordance with [ADR 0004](docs/adr/0004-v0.1-debian-glibc-stack.md) and Free
 
 ---
 
+## 2b. Free Software binary in the mobile rootfs (not firmware)
+
+| Component | Source | License | Purpose | Status |
+|---|---|---|---|---|
+| `scripts/base/arm64-busybox` (BusyBox v1.38.0, Debian `1:1.38.0-3+b1`) | Debian arm64 `busybox-static`, extracted from `out-pad-go/root/bin/busybox` | GPL-2.0-or-later; notice in `scripts/base/NOTICE` | Minimal fallback userspace for FAST_STAGE/test builds only. Release images must use the pinned `LRD_BASE_ROOTFS` Debian base (step 15). | Pinned by hash; provenance recorded in `scripts/base/NOTICE` |
+
+The boot/vendor_boot images in `dist-release/` are rebuilt from stock vendor
+firmware (MediaTek MT6789 kernel, vendor ramdisk with `.ko` modules). Those
+proprietary components are **not** included in git and are not enumerated in
+this free-software table; see `docs/STATUS.md` and `evidence/01/blob-inventory.txt`.
+
 ## 3. Explicit Hardware Firmware Decisions
 
 ### Intel i915 Graphics (Coffee Lake GT2 UHD 630)

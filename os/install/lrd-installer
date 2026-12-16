@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# lrd-installer — interactive tty1 bare-metal installer entry point for live ISO boot.
+# Activated automatically by lrd-installer.service when cmdline contains libredroid.installer=1.
+set -Eeuo pipefail
+
+if ! grep -qw 'libredroid.installer=1' /proc/cmdline 2>/dev/null; then
+  exit 0
+fi
+
+TTY="${LRD_INSTALLER_TTY:-/dev/tty1}"
+if [ -c "$TTY" ] && [ -w "$TTY" ]; then
+  exec < "$TTY" > "$TTY" 2>&1
+fi
+
+clear 2>/dev/null || true
+cat <<'EOF'
+======================================================================
+  LibreDroid OS — Guided Bare-Metal Disk Installer
+======================================================================
+EOF
+
+INSTALL_BIN=""
+for cand in /usr/bin/lrd-install /usr/local/bin/lrd-install /opt/libredroid/installer/lrd-install; do
+  if [ -x "$cand" ]; then
+    INSTALL_BIN="$cand"
+    break
+  fi
+done
+
+if [ -z "$INSTALL_BIN" ]; then
+  echo "ERROR: lrd-install binary not found in live rootfs." >&2
+  exit 1
+fi
+
+"$INSTALL_BIN" "$@"
+echo
+printf 'Press Enter to reboot, or Ctrl+C to drop to maintenance shell... '
+read -r _ || true
+systemctl reboot 2>/dev/null || reboot

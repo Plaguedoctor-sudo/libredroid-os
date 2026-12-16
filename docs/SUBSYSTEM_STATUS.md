@@ -30,6 +30,6 @@ This document explicitly defines the operational status, implementation boundari
 * **Decision:** `UI Shell Only` (Sovereign Linux/Wayland UI)
 * **Status:** `implemented`
 * **Coherence Classification:**
-  * To preserve the zero-blob and non-divergent kernel budget, FreeStack does NOT incorporate an in-tree Bionic libc, libhybris, or ART runtime.
+  * Historical FreeStack design notes referred to a zero-blob kernel budget, but that tree has been removed and current Halium/device targets rely on stock `vendor` / `vendor_boot` partitions and kernel modules for hardware support.
   * `LibreDroidLauncher` is an unprivileged sovereign desktop and mobile UI shell written for Linux/Wayland.
   * Android APK execution is strictly out-of-core and isolated to user-opted Waydroid / LXC container bridges without polluting the base OS kernel or build reproducibility.

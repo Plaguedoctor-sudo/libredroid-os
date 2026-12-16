@@ -1,0 +1,13 @@
+# Step 38 check — AVB support matrix
+UTC: 2026-11-30T06:09:38Z
+
+$ test -f docs/AVB.md && grep -c "| \`vidofnir\`\|| \`OP5DA6L1\`" docs/AVB.md
+AVB.md PRESENT
+2
+
+$ grep -c "NOT VERIFIED" docs/AVB.md
+2
+
+$ supported devices from devices/README.md
+| `vidofnir`
+| `OP5DA6L1`

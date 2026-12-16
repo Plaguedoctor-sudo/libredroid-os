@@ -52,13 +52,13 @@ for PKG in "${DEB_PACKAGES[@]}"; do
 done
 
 echo ""
-echo "Preserving Widevine L1 DRM, Play Integrity attestation & Hardware HAL..."
-# 1. Verify Widevine DRM engine is intact
-DRM_PRESENT=$(adb shell pm list packages | grep "com.widevine.drm" || true)
-if [ -n "$DRM_PRESENT" ]; then
-    echo "  • Widevine L1 DRM Provider: ACTIVE (Full HD / 4K playback preserved)"
+echo "Checking that vendor DRM libraries were not removed..."
+# Presence of a library only proves the blob exists, not the security level.
+DRM_LIB=$(adb shell "ls /vendor/lib64/liboemcrypto.so /system/lib64/liboemcrypto.so 2>/dev/null" | tr -d '\r' || true)
+if [ -n "$DRM_LIB" ]; then
+    echo "  • OEMCrypto library still present: $DRM_LIB (security level UNVERIFIED)"
 else
-    echo "  • Widevine HAL: Hardware Keybox TEE intact"
+    echo "  • No OEMCrypto library found; Widevine L1 is NOT available."
 fi
 
 # 2. Configure VoLTE / VoWiFi IMS flags
@@ -66,7 +66,7 @@ echo "  • Enforcing Carrier VoLTE & VoWiFi calling..."
 adb shell settings put global enhanced_4g_mode_enabled 1 2>/dev/null || true
 adb shell settings put global volte_vt_enabled 1 2>/dev/null || true
 adb shell settings put global wfc_ims_enabled 1 2>/dev/null || true
-echo "  ✓ VoLTE / HD Voice enabled"
+echo "  ! VoLTE settings requested; carrier IMS registration UNVERIFIED"
 
 # 3. Enforce GrapheneOS-style sensor and network security settings
 echo "  • Enforcing privacy restrictions..."
@@ -80,7 +80,7 @@ adb shell setprop persist.camera.HAL3.enabled 1 2>/dev/null || true
 echo ""
 echo "=================================================================="
 echo "✓ SUCCESS: ${DISABLED_COUNT} tracking daemons neutralized on ${MODEL}."
-echo "Widevine L1 DRM, Play Integrity, and Carrier VoLTE are fully ACTIVE."
+echo "Widevine level, Play Integrity verdict and VoLTE registration were NOT verified."
 echo "Your device operates with sovereign privacy and full mobile media compatibility."
 echo "To restore any package: adb shell pm enable <package.name>"
 echo "=================================================================="

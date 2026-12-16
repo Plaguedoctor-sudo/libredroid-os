@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# package-libremobile-release.sh — LibreMobile OS Master Release Packaging Pipeline
+# Spec compliance: LibreDroid System Design v0.1 §2, §3, §15, §16
+#
+# Generates bit-for-bit deterministic shippable release archives for:
+# - Volla Phone X23 (vidofnir)
+# - OnePlus Pad Go (OP5DA6L1)
+# - Generic ARM64 rootfs + dm-verity Merkle tree
+# ==============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+OUT_RELEASE="${1:-${REPO_ROOT}/dist-release}"
+
+say() { echo -e "\033[1;36m::\033[0m $*"; }
+ok()  { echo -e "\033[1;32m✔\033[0m $*"; }
+die() { echo -e "\033[1;31mxx\033[0m $*" >&2; exit 1; }
+
+echo "======================================================================"
+echo "   LibreMobile OS Master Release Packaging Pipeline (1.0-RC)          "
+echo "======================================================================"
+
+mkdir -p "$OUT_RELEASE"
+TMP_STAGE="/tmp/lrd_release_stage_$$"
+mkdir -p "$TMP_STAGE"
+trap 'rm -rf "$TMP_STAGE"' EXIT
+
+# 1. Build Halium Boot Artifacts for All Targets
+say "[1/5] Compiling bit-for-bit Halium boot artifacts for all targets..."
+BOOT_BUILDER="${REPO_ROOT}/halium-vidofnir/build_halium_boot.py"
+python3 "$BOOT_BUILDER" --device all "$TMP_STAGE/boot" >/dev/null
+ok "Generated Halium boot and vendor_boot images for vidofnir & OP5DA6L1."
+
+AVBTOOL="${REPO_ROOT}/android/avb/avbtool.py"
+AVB_PRIVATE_KEY="${REPO_ROOT}/keys/private/avb-release.pem"
+for vbdev in vidofnir OP5DA6L1; do
+    python3 "$AVBTOOL" make_vbmeta_image \
+        --output "${TMP_STAGE}/boot/vbmeta-${vbdev}.img" \
+        --key "$AVB_PRIVATE_KEY" --algorithm SHA256_RSA4096 \
+        --rollback_index 1 --rollback_index_location 0 \
+        --include_descriptors_from_image "${TMP_STAGE}/boot/boot-${vbdev}-libremobile.img" \
+        --include_descriptors_from_image "${TMP_STAGE}/boot/vendor_boot-${vbdev}-libremobile.img" \
+        >/dev/null
+    cp "${TMP_STAGE}/boot/vbmeta-${vbdev}.img" "${OUT_RELEASE}/vbmeta-${vbdev}.img"
+done
+ok "Generated signed vbmeta with boot/vendor_boot hash descriptors."
+
+# 2. Build Reproducible Generic Rootfs
+say "[2/5] Building bit-for-bit reproducible ARM64 generic rootfs..."
+ROOTFS_BUILDER="${REPO_ROOT}/scripts/build-reproducible-rootfs.sh"
+"$ROOTFS_BUILDER" "$TMP_STAGE/rootfs" >/dev/null
+ROOTFS_IMG="$TMP_STAGE/rootfs/libremobile-arm64-generic.img"
+ok "Generated generic rootfs: $(basename "$ROOTFS_IMG")"
+
+# 3. Generate dm-verity Hash Tree & Signed Per-Slot Verity Metadata
+say "[3/5] Calculating dm-verity Merkle hash tree and signed per-slot metadata..."
+VERITY_IMG="$TMP_STAGE/rootfs/libremobile-arm64-generic.verity.img"
+VERITY_HARNESS="${REPO_ROOT}/scripts/lrd-security-harness.py"
+# Fixed salt derived from SOURCE_DATE_EPOCH: random salts made every release's
+# hash tree and root hash different, refuting the "reproducible" claim.
+VERITY_SALT=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:32])' "${SOURCE_DATE_EPOCH:-1700000000}")
+python3 "$VERITY_HARNESS" verity-format --image "$ROOTFS_IMG" --hash-image "$VERITY_IMG" \
+    --salt "$VERITY_SALT" > "$TMP_STAGE/rootfs/verity-table.json"
+ROOT_HASH=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_hash"])' "$TMP_STAGE/rootfs/verity-table.json")
+ok "Computed dm-verity root hash: $ROOT_HASH"
+
+VERITY_PRIV_KEY="${LRD_VERITY_PRIVKEY:-${REPO_ROOT}/keys/private/verity.key.pem}"
+VERITY_PUB_KEY="${REPO_ROOT}/keys/verity.pub.pem"
+VERITY_FP_FILE="${REPO_ROOT}/keys/verity.fingerprint"
+[ -f "$VERITY_PRIV_KEY" ] || die "Missing verity signing key: $VERITY_PRIV_KEY"
+[ -f "$VERITY_PUB_KEY" ] || die "Missing verity public key: $VERITY_PUB_KEY"
+VERITY_KEY_ID="$(cat "$VERITY_FP_FILE" 2>/dev/null || echo unknown)"
+ROOTFS_BYTES="$(stat -c %s "$ROOTFS_IMG")"
+ROOTFS_SHA="$(sha256sum "$ROOTFS_IMG" | awk '{print $1}')"
+DATA_BLOCKS=$(( ROOTFS_BYTES / 4096 ))
+BUILD_ISO_TS="$(date -u -d "@${SOURCE_DATE_EPOCH:-1700000000}" +%Y%m%dT%H%M%SZ 2>/dev/null || echo "20231114T221320Z")"
+
+mkdir -p "$TMP_STAGE/rootfs/verity"
+for slot in a b; do
+    META_JSON="$TMP_STAGE/rootfs/verity/lrd-verity_${slot}.json"
+    jq -nc \
+        --arg ver "1.0-RC" --arg build "$BUILD_ISO_TS" --arg slot "$slot" \
+        --arg rh "$ROOT_HASH" --arg salt "$VERITY_SALT" --arg sha "$ROOTFS_SHA" \
+        --arg keyid "$VERITY_KEY_ID" \
+        --argjson ho 0 --argjson db "$DATA_BLOCKS" --argjson dbs 4096 --argjson hbs 4096 \
+        --argjson total "$ROOTFS_BYTES" --argjson ri "${LRD_ROLLBACK_INDEX:-1}" \
+        '{version:$ver, buildId:$build, slot:$slot, layout:"verity-separate",
+          rootHash:$rh, salt:$salt, hashOffset:$ho, dataBlocks:$db,
+          dataBlockSize:$dbs, hashBlockSize:$hbs, imageBytes:$total,
+          rootfsSha256:$sha, rollbackIndex:$ri, keyId:$keyid,
+          imagePath:"rootfs.img", hashPath:"rootfs.verity.img",
+          algorithm:"sha256", format:1}' > "$META_JSON"
+    openssl dgst -sha256 -sign "$VERITY_PRIV_KEY" -out "${META_JSON}.sig" "$META_JSON"
+    openssl dgst -sha256 -verify "$VERITY_PUB_KEY" -signature "${META_JSON}.sig" "$META_JSON" >/dev/null
+done
+ok "Generated and verified signed per-slot verity metadata (a/b)"
+
+# 4. Package Device-Specific Distribution Bundles
+say "[4/5] Assembling device distribution bundles..."
+DEVICES=("vidofnir" "OP5DA6L1")
+
+for dev in "${DEVICES[@]}"; do
+    DEV_DIR="$TMP_STAGE/$dev"
+    mkdir -p "$DEV_DIR/verity"
+    cp "$TMP_STAGE/boot/boot-${dev}-libremobile.img" "$DEV_DIR/boot.img"
+    cp "$TMP_STAGE/boot/vendor_boot-${dev}-libremobile.img" "$DEV_DIR/vendor_boot.img"
+    VBMETA_SRC="${TMP_STAGE}/boot/vbmeta-${dev}.img"
+    [ -f "$VBMETA_SRC" ] || die "Missing signed vbmeta for ${dev}: $VBMETA_SRC"
+    cp "$VBMETA_SRC" "$DEV_DIR/vbmeta.img"
+    cp "$ROOTFS_IMG" "$DEV_DIR/rootfs.img"
+    cp "$VERITY_IMG" "$DEV_DIR/rootfs.verity.img"
+    cp "$TMP_STAGE/rootfs/verity-table.json" "$DEV_DIR/verity-table.json"
+    cp "$TMP_STAGE/rootfs/verity"/lrd-verity_*.json* "$DEV_DIR/verity/"
+    cp "$VERITY_PUB_KEY" "$DEV_DIR/verity.pub.pem"
+    python3 - "$DEV_DIR/verity-table.json" <<'PY'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["table"] = (data["table"]
+                 .replace("libremobile-arm64-generic.verity.img", "rootfs.verity.img")
+                 .replace("libremobile-arm64-generic.img", "rootfs.img"))
+path.write_text(json.dumps(data, indent=2) + "\n")
+PY
+    cp "${REPO_ROOT}/profiles/${dev}.env" "$DEV_DIR/profile.env"
+    cp "${REPO_ROOT}/scripts/flash-libremobile.sh" "$DEV_DIR/flash.sh"
+    cp "${REPO_ROOT}/scripts/validate-boot-image.py" "$DEV_DIR/validate-boot-image.py"
+    cp "${REPO_ROOT}/keys/release.pub" "$DEV_DIR/release.pub"
+    chmod +x "$DEV_DIR/flash.sh"
+
+    # Compute bundle checksums (regular files only)
+    (cd "$DEV_DIR" && find . -maxdepth 2 -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS)
+
+    # Archive bundle
+    say "Compressing distribution bundle for ${dev} (normalized deterministic xz)..."
+    tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1700000000}" \
+        --owner=0 --group=0 --numeric-owner \
+        -I "xz -T1 -2" -cf "$OUT_RELEASE/libremobile-1.0-rc-${dev}.tar.xz" \
+        -C "$TMP_STAGE" "$dev"
+    ok "Created release bundle: $OUT_RELEASE/libremobile-1.0-rc-${dev}.tar.xz"
+done
+
+# Copy standalone universal assets to dist-release
+cp "$ROOTFS_IMG" "$OUT_RELEASE/"
+cp "$VERITY_IMG" "$OUT_RELEASE/"
+cp "$TMP_STAGE/rootfs/verity-table.json" "$OUT_RELEASE/"
+cp "$TMP_STAGE/rootfs/build-manifest.json" "$OUT_RELEASE/"
+cp "$TMP_STAGE/rootfs/verity"/lrd-verity_*.json* "$OUT_RELEASE/"
+cp "$VERITY_PUB_KEY" "$OUT_RELEASE/"
+cp "$TMP_STAGE/boot/"*.img "$OUT_RELEASE/"
+cp "${REPO_ROOT}/scripts/flash-libremobile.sh" "$OUT_RELEASE/"
+
+# 5. Master Release Manifest & Global Checksums
+say "[5/5] Generating release manifest and global cryptographic checksums..."
+(cd "$OUT_RELEASE" && sha256sum *.tar.xz *.img > SHA256SUMS.txt)
+
+cat << EOF > "$OUT_RELEASE/release-manifest.json"
+{
+  "product": "LibreMobile OS",
+  "version": "1.0-RC",
+  "release_date": "2026-11-17",
+  "license": "GPL-3.0-or-later",
+  "proprietary_vendor_blobs": 0,
+  "supported_devices": [
+    {
+      "codename": "vidofnir",
+      "model": "Volla Phone X23",
+      "tier": "T1",
+      "archive": "libremobile-1.0-rc-vidofnir.tar.xz"
+    },
+    {
+      "codename": "OP5DA6L1",
+      "model": "OnePlus Pad Go",
+      "tier": "T2",
+      "archive": "libremobile-1.0-rc-OP5DA6L1.tar.xz"
+    }
+  ],
+  "rootfs_root_hash": "$ROOT_HASH",
+  "verity_algorithm": "sha256",
+  "tools": {
+    "gcc": "$(gcc --version | head -1)",
+    "mke2fs": "$(mke2fs -V 2>&1 | head -1)",
+    "veritysetup": "$(veritysetup --version | head -1)",
+    "xz": "$(xz --version | head -1)",
+    "mmdebstrap": "$(grep '^mmdebstrap_version=' "$REPO_ROOT/build/base.lock" | cut -d= -f2)",
+    "python3": "$(python3 --version)"
+  },
+  "reproducible": true
+}
+EOF
+
+echo ""
+echo "======================================================================"
+echo "   LIBREMOBILE OS RELEASE PACKAGING COMPLETE                          "
+echo "======================================================================"
+echo "Artifact Directory: $OUT_RELEASE"
+ls -lh "$OUT_RELEASE"/*.tar.xz
+echo ""
+ok "Master release manifest ready at: $OUT_RELEASE/release-manifest.json"

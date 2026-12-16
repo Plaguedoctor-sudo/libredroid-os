@@ -1,0 +1,47 @@
+# Phase 0 step-01 evidence refresh 2026-12-16T04:36:53Z
+Reason: evidence/01/dist.sha256 was generated 2026-11-29; artifacts were regenerated 2026-12-14. Old hashes did not match current bytes.
+
+$ sha256sum dist-release/*  > evidence/01/dist.sha256
+result: 36 current artifacts hashed
+
+$ grep -v "^#" evidence/01/dist.sha256 > /tmp/lrd-step01.sha256 && sha256sum -c /tmp/lrd-step01.sha256
+dist-release/boot-OP5DA6L1-libremobile.img: OK
+dist-release/boot-OP5DA6L1-libremobile.img.sig: OK
+dist-release/boot-vidofnir-libremobile.img: OK
+dist-release/boot-vidofnir-libremobile.img.sig: OK
+dist-release/build-manifest.json: OK
+dist-release/build-manifest.json.sig: OK
+dist-release/flash-libremobile.sh: OK
+dist-release/flash-libremobile.sh.sig: OK
+dist-release/libremobile-1.0-rc-OP5DA6L1.tar.xz: OK
+dist-release/libremobile-1.0-rc-OP5DA6L1.tar.xz.sig: OK
+dist-release/libremobile-1.0-rc-vidofnir.tar.xz: OK
+dist-release/libremobile-1.0-rc-vidofnir.tar.xz.sig: OK
+dist-release/libremobile-arm64-generic.img: OK
+dist-release/libremobile-arm64-generic.img.sig: OK
+dist-release/libremobile-arm64-generic.verity.img: OK
+dist-release/libremobile-arm64-generic.verity.img.sig: OK
+dist-release/lrd-verity_a.json: OK
+dist-release/lrd-verity_a.json.sig: OK
+dist-release/lrd-verity_b.json: OK
+dist-release/lrd-verity_b.json.sig: OK
+dist-release/release-manifest.json: OK
+dist-release/release-manifest.json.sig: OK
+dist-release/sbom.json: OK
+dist-release/SHA256SUMS.txt: OK
+dist-release/SHA256SUMS.txt.sig: OK
+dist-release/vbmeta-OP5DA6L1.img: OK
+dist-release/vbmeta-OP5DA6L1.img.sig: OK
+dist-release/vbmeta-vidofnir.img: OK
+dist-release/vbmeta-vidofnir.img.sig: OK
+dist-release/vendor_boot-OP5DA6L1-libremobile.img: OK
+dist-release/vendor_boot-OP5DA6L1-libremobile.img.sig: OK
+dist-release/vendor_boot-vidofnir-libremobile.img: OK
+dist-release/vendor_boot-vidofnir-libremobile.img.sig: OK
+dist-release/verity.pub.pem: OK
+dist-release/verity-table.json: OK
+dist-release/verity-table.json.sig: OK
+exit=0
+
+$ for f in dist-release/*.img; do file "$f"; done > evidence/01/files.txt
+result: 9 image records

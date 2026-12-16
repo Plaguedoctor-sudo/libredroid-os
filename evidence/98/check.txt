@@ -1,0 +1,31 @@
+# Step 98 check — Runtime per-app permissions & CycloneDX SBOM
+UTC: 2026-12-16T15:33:08Z
+--- Check 1: Generate CycloneDX SBOM from step 16 package manifest + package.json ---
+SBOM written: /home/alpha/fkgugal/dist-release/sbom.json (178 components)
+SBOM written: /home/alpha/fkgugal/build/sbom.json (178 components)
+--- Check 2: Verify npm run build (UI compiles with Permissions & SBOM tab) ---
+
+> libredroid-os@1.0.0 build
+> tsc && vite build
+
+vite v6.4.5 building for production...
+transforming...
+✓ 1775 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     1.42 kB │ gzip:   0.76 kB
+dist/assets/index-CWsrwR-r.css    118.36 kB │ gzip:  17.68 kB
+dist/assets/rfb-CxsXsMUX.js       181.86 kB │ gzip:  54.82 kB
+dist/assets/index-C3WPR8Aw.js   1,251.00 kB │ gzip: 308.46 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 9.69s
+--- Check 3: Runtime permission fail-closed enforcement, grant, revocation & SBOM API ---
+PASS: camera/microphone/location denied by default until granted (403 PERMISSION_DENIED)
+PASS: self-grant escalation blocked (403)
+PASS: runtime camera grant + immediate revocation enforced
+PASS: /api/system/sbom returned 178 CycloneDX components
+STEP98_PASS

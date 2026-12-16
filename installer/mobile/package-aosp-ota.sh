@@ -29,14 +29,19 @@ mkdir -p "$RELEASE_DIR"
 
 say "Verifying AOSP build artifacts in ${OUT_DIR}..."
 
-if [ ! -d "$OUT_DIR" ]; then
-  warn "Target build directory ${OUT_DIR} does not exist yet."
-  say "Creating simulated test release structure for packaging verification..."
-  mkdir -p "$OUT_DIR"
-  echo "LIBREDROID_AOSP_SOVEREIGN_SYSTEM_IMAGE" > "${OUT_DIR}/system.img"
-  echo "LIBREDROID_AOSP_SOVEREIGN_PRODUCT_IMAGE" > "${OUT_DIR}/product.img"
-  echo "LIBREDROID_AOSP_SOVEREIGN_SYSTEM_EXT" > "${OUT_DIR}/system_ext.img"
+if [ ! -d "$OUT_DIR" ] || [ ! -s "${OUT_DIR}/system.img" ]; then
+  die "No AOSP build artifacts in ${OUT_DIR}. Build the AOSP target first; refusing to package a placeholder system.img."
 fi
+python3 - "${OUT_DIR}/system.img" <<'PY'
+import struct, sys
+with open(sys.argv[1], "rb") as handle:
+    handle.seek(1080)
+    magic = struct.unpack("<H", handle.read(2))[0]
+if magic != 0xEF53:
+    print("ERROR: system.img has no ext4 superblock; refusing to package.", file=sys.stderr)
+    raise SystemExit(1)
+print("OK: system.img ext4 superblock verified.")
+PY
 
 # Package release files
 say "Packaging release artifacts..."

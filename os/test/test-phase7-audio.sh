@@ -75,7 +75,17 @@ test_wp_policy() {
 }
 assert_ok "WirePlumber audio focus ducking (0.2) and Bluetooth HFP/mSBC policy" test_wp_policy
 
-# Test Dynamic Routing Switching
+# Fail-closed check without active PipeWire/mobile UCM2 hardware or LRD_SIMULATE=1
+test_audio_fail_closed() {
+    local rc=0
+    env -u LRD_SIMULATE "$AUDIO_CTL" route earpiece >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+}
+assert_ok "Fail-closed refusal when no mobile audio hardware or LRD_SIMULATE=1" test_audio_fail_closed
+
+export LRD_SIMULATE=1
+
+# Test Dynamic Routing Switching (explicit LRD_SIMULATE=1)
 test_audio_routing() {
     "$AUDIO_CTL" route earpiece | grep -q "EARPIECE"
     local s1

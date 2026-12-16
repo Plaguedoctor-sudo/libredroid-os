@@ -1,0 +1,11 @@
+--- valid pinned key ---
+  "signatures": "verified"
+✔ Image validation passed
+--- unknown witness key ---
+xx Image validation FAILED: signature verification failed: boot-OP5DA6L1-libremobile.img
+
+--- re-run 2026-11-30 ---
+$ python3 scripts/validate-boot-image.py --boot dist-release/boot-OP5DA6L1-libremobile.img --vendor dist-release/vendor_boot-OP5DA6L1-libremobile.img --pubkey keys/release.pub
+exit=0; signatures=verified
+$ python3 scripts/validate-boot-image.py ... --pubkey keys/root.pub
+exit=1; public key fingerprint 9EDA... != pinned 53D3...

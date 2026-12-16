@@ -1,0 +1,6 @@
+--- policy file ---
+-rw-rw-r-- 1 alpha alpha 2193 Nov 29 15:41 docs/ACCEPTANCE.md
+--- hard gates ---
+6
+--- INSTALL reference ---
+171:Acceptance and sign-off rules for every build are defined in [ACCEPTANCE.md](ACCEPTANCE.md): no signature means no flash, and no hardware log means no "supported" claim.

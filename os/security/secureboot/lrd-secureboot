@@ -5,6 +5,8 @@
 #
 # Configures Microsoft-signed Shim (BOOTX64.EFI) and signed GRUB2 (grubx64.efi)
 # to guarantee out-of-the-box boot on commercial PCs with Secure Boot enabled.
+# DISABLED / SIMULATION ONLY: verify_chain() prints static strings and performs
+# no signature verification. It is NOT a security control (STATUS step 04).
 # ==============================================================================
 
 set -euo pipefail
@@ -77,7 +79,7 @@ verify_chain() {
     echo "Chain Stage 2: Shim Bootloader (shimx64.efi signed by MS 3rd-Party)"
     echo "Chain Stage 3: GRUB2 Bootloader (grubx64.efi signed by Debian/LibreDroid Secure Boot CA)"
     echo "Chain Stage 4: Linux Kernel Image (vmlinuz signed, kernel lockdown mode = integrity)"
-    echo "Chain Verdict: VALID - Bootable out-of-the-box with Secure Boot ENABLED"
+    echo "Chain Verdict: SIMULATED - NOT VERIFIED (no signature was checked)"
 }
 
 case "$ACTION" in

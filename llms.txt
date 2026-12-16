@@ -7,6 +7,7 @@
 
 ## Core Documentation & Guides
 - [README.md](README.md): High-level manifesto, feature matrices, anti-monopoly replacements, and quick-start instructions.
+- [AI_AGENT_GUIDE.md](application/AI_AGENT_GUIDE.md): Comprehensive architectural specification and AI agent operational guide for the Sovereign Application Platform (SAP / `application/`).
 
 ## Key Subsystems
 - **Hypervisor Matrix**: `src/services/multiOsHypervisor.ts`, `src/components/apps/MultiOsHypervisorApp.tsx` (seL4 Vault, Whonix Gateway, GrapheneOS AOSP, Disposable Alpine, Debian Workstation, Apple Darwin Bridge).

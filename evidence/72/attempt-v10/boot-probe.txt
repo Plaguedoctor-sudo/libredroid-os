@@ -1,0 +1,385 @@
+=== LIBREMOBILE OP5DA6L1 BOOT PROBE ===
+Linux libremobile 5.10.236-android12-9-o-g838a99159cea #1 SMP PREEMPT Sun Mar 8 09:17:12 UTC 2026 aarch64 GNU/Linux
+--- /run/lrd/boot.json ---
+{"slot":"_b","root":"/tmpmnt/root-b.img","overlay":"/tmpmnt/persist","persistent":"yes","verity":"enforced","verityDevice":"/dev/mapper/lrdroot-b"}
+--- /run/lrd/verity.json ---
+{"verified":true,"tier":2,"slot":"b","rootHash":"dd2ea8ea0fb85a13859ce73d78eedbe0df30ae50519ba19824d971f6e6825c5a","mapper":"/dev/mapper/lrdroot-b"}
+--- dmsetup status ---
+lrd-super-odm_a: 0 1573232 linear 
+lrd-super-odm_a: 1573232 624 linear 
+lrd-super-odm_a: 1573856 69192 linear 
+lrd-super-odm_a: 1643048 53528 linear 
+lrdroot-b: 0 4194304 verity V
+lrd-super-vendor_dlkm_a: 0 77616 linear 
+lrd-super-vendor_dlkm_a: 77616 536 linear 
+lrd-super-vendor_dlkm_a: 78152 2672 linear 
+lrd-super-vendor_dlkm_a: 80824 16 linear 
+lrd-super-odm_dlkm_a: 0 680 linear 
+lrd-super-vendor_a: 0 924312 linear 
+lrd-super-vendor_a: 924312 8 linear 
+lrd-super-vendor_a: 924320 11176 linear 
+lrd-super-vendor_a: 935496 1392 linear 
+lrd-super-vendor_a: 936888 5336 linear 
+lrd-super-vendor_a: 942224 800 linear 
+lrd-super-vendor_a: 943024 1392 linear 
+lrd-super-vendor_a: 944416 1912 linear 
+lrd-super-vendor_a: 946328 38504 linear 
+lrd-super-vendor_a: 984832 41928 linear 
+lrd-super-odm_a: 0 1573232 linear 259:56 5582848
+lrd-super-odm_a: 1573232 624 linear 259:56 10486384
+lrd-super-odm_a: 1573856 69192 linear 259:56 12424912
+lrd-super-odm_a: 1643048 53528 linear 259:56 12494152
+lrdroot-b: 0 4194304 verity 1 7:0 7:8 4096 4096 524288 1 sha256 dd2ea8ea0fb85a13859ce73d78eedbe0df30ae50519ba19824d971f6e6825c5a 3f3b4313e71a7e1cbfbc359314fc3de3
+lrd-super-vendor_dlkm_a: 0 77616 linear 259:56 7274496
+lrd-super-vendor_dlkm_a: 77616 536 linear 259:56 7183616
+lrd-super-vendor_dlkm_a: 78152 2672 linear 259:56 4886456
+lrd-super-vendor_dlkm_a: 80824 16 linear 259:56 13339048
+lrd-super-odm_dlkm_a: 0 680 linear 259:56 7354368
+lrd-super-vendor_a: 0 924312 linear 259:56 3923968
+lrd-super-vendor_a: 924312 8 linear 259:56 7241952
+lrd-super-vendor_a: 924320 11176 linear 259:56 10466392
+lrd-super-vendor_a: 935496 1392 linear 259:56 10478224
+lrd-super-vendor_a: 936888 5336 linear 259:56 10481048
+lrd-super-vendor_a: 942224 800 linear 259:56 10487008
+lrd-super-vendor_a: 943024 1392 linear 259:56 10488464
+lrd-super-vendor_a: 944416 1912 linear 259:56 10678408
+lrd-super-vendor_a: 946328 38504 linear 259:56 12343704
+lrd-super-vendor_a: 984832 41928 linear 259:56 12382984
+--- udc & usb0 ---
+total 0
+drwxr-xr-x  2 root root 0 Jan  1 08:25 .
+drwxr-xr-x 83 root root 0 Jan  1 08:25 ..
+lrwxrwxrwx  1 root root 0 Jan  1 08:25 dummy_udc.0 -> ../../devices/platform/dummy_udc.0/udc/dummy_udc.0
+lrwxrwxrwx  1 root root 0 Jan  1 08:25 musb-hdrc -> ../../devices/platform/soc/mt_usb/musb-hdrc/udc/musb-hdrc
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+dummy0           DOWN           
+ifb0             DOWN           
+ifb1             DOWN           
+tunl0@NONE       DOWN           
+gre0@NONE        DOWN           
+gretap0@NONE     DOWN           
+erspan0@NONE     DOWN           
+ip_vti0@NONE     DOWN           
+ip6_vti0@NONE    DOWN           
+sit0@NONE        DOWN           
+ip6tnl0@NONE     DOWN           
+ip6gre0@NONE     DOWN           
+usb0             UP             10.42.0.2/24 fe80::11:22ff:fe33:4455/64 
+--- lsmod ---
+Module                  Size  Used by
+oplus_bsp_tp_nt36532_noflash   114688  0
+oplus_bsp_tp_novatek_common    28672  1 oplus_bsp_tp_nt36532_noflash
+oplus_bsp_tp_comon    372736  2 oplus_bsp_tp_nt36532_noflash,oplus_bsp_tp_novatek_common
+oplus_bsp_tp_custom    20480  1 oplus_bsp_tp_comon
+spi_mt65xx             49152  0
+leds_mtk_disp          16384  0
+rt4831a_drv            24576  1 leds_mtk_disp
+pwm_mtk_disp           24576  0
+oplus23971_boe_nt36532_vdo_90hz   294912  0
+ktz8866                20480  1 oplus23971_boe_nt36532_vdo_90hz
+mediatek_drm         4325376  4 oplus23971_boe_nt36532_vdo_90hz,leds_mtk_disp
+oplus_bsp_tp_notify    16384  3 oplus23971_boe_nt36532_vdo_90hz,mediatek_drm,oplus_bsp_tp_comon
+mtk_panel_ext          20480  3 oplus23971_boe_nt36532_vdo_90hz,leds_mtk_disp,mediatek_drm
+pinctrl_mtk_common_v2_debug    24576  1 mediatek_drm
+leds_mtk               24576  3 leds_mtk_disp,mediatek_drm,rt4831a_drv
+mtk_mml               520192  1 mediatek_drm
+system_heap            36864  1 mtk_mml
+oplus_bsp_mm_osvelte    61440  1 system_heap
+oplus_boost_pool_mtk    40960  1 system_heap
+mtk_sync               24576  2 mediatek_drm,mtk_mml
+mmqos_mt6789           20480  0
+mmqos_common           36864  2 mediatek_drm,mmqos_mt6789
+mtk_mmdvfs_debug       16384  1 mmqos_common
+mtk_mmdvfs             24576  1 mmqos_common
+cmdq_platform_mt6789    16384  0
+mtk_cmdq_drv_ext      311296  10 mediatek_drm,cmdq_platform_mt6789,mtk_mml
+oplus_mm_kevent_fb     28672  3 oplus23971_boe_nt36532_vdo_90hz,mtk_cmdq_drv_ext,mediatek_drm
+oplus_mm_kevent        20480  1 oplus_mm_kevent_fb
+vcp_status             20480  1 mtk_cmdq_drv_ext
+mmprofile              98304  4 mtk_mmdvfs,mtk_cmdq_drv_ext,mediatek_drm,mtk_mml
+irq_dbg                16384  1 mtk_cmdq_drv_ext
+mtk_iommu             118784  0
+mtk_smi_dbg            36864  4 mtk_mmdvfs,mtk_cmdq_drv_ext,mtk_iommu,mediatek_drm
+iommu_debug           139264  3 mtk_cmdq_drv_ext,mtk_iommu,mediatek_drm
+iommu_secure           36864  2 mtk_iommu,iommu_debug
+mac80211             1363968  0
+cfg80211             1351680  1 mac80211
+syscon_reboot_mode     16384  0
+reboot_mode            16384  1 syscon_reboot_mode
+mtk_pd_charging        40960  0
+tcpci_late_sync        16384  0
+rt_pd_manager          20480  0
+mtk_chg_type_det       20480  0
+extcon_mtk_usb         20480  0
+musb_main              16384  0
+musb_boost             28672  0
+mt6358_battery        413696  0
+oplus_chg            3301376  3 mt6358_battery,mtk_pd_charging,extcon_mtk_usb
+musb_hdrc             364544  4 oplus_chg,musb_boost,musb_main
+tcpc_wusb3801x         32768  1 oplus_chg
+tcpc_sgm7220           28672  1 oplus_chg
+tcpc_mt6375            49152  1 oplus_chg
+mt6375_charger         86016  3 oplus_chg
+pmic_lbat_service      28672  1 mt6358_battery
+olc                    28672  2 oplus_chg,oplus_bsp_tp_comon
+oplus_bsp_fw_update    16384  2 oplus_chg,oplus_bsp_tp_comon
+kernel_fb              24576  1 oplus_chg
+mtk_charger_algorithm_class    20480  2 oplus_chg,mtk_pd_charging
+charger_class          61440  3 mt6375_charger,oplus_chg,mtk_pd_charging
+adapter_class          24576  2 oplus_chg,mtk_pd_charging
+tcpc_class            446464  10 mtk_chg_type_det,mt6375_charger,tcpci_late_sync,oplus_chg,rt_pd_manager,tcpc_wusb3801x,musb_hdrc,tcpc_sgm7220,extcon_mtk_usb,tcpc_mt6375
+pd_dbg_info            16384  2 tcpc_class,tcpc_mt6375
+phy_mtk_tphy          110592  1
+phy_generic            16384  2 musb_hdrc
+mtk_pmic_keys          16384  0
+mtk_kpd                36864  1 mtk_pmic_keys
+emi                    49152  2 mtk_smi_dbg,mtk_cmdq_drv_ext
+emi_mpu                28672  1 emi
+mtk_dvfsrc_helper     139264  0
+reset_ti_syscon        16384  3
+clkbuf                122880  0
+mt6368_regulator       32768  1 oplus_chg
+rt5133_regulator       24576  0
+extdev_io_class        16384  1 rt5133_regulator
+mt6375_auxadc          24576  0
+mt6375_adc             16384  0
+mt6375                 20480  0
+industrialio_triggered_buffer    16384  1 mt6375_adc
+kfifo_buf              16384  1 industrialio_triggered_buffer
+mt635x_auxadc          28672  0
+mt6577_auxadc          32768  0
+i2c_mt65xx             61440  0
+ufs_mediatek_mod      208896  0
+phy_mtk_ufs            28672  0
+ufs_mediatek_dbg       32768  1 ufs_mediatek_mod
+rpmb                   20480  1 ufs_mediatek_mod
+blocktag               77824  1 ufs_mediatek_mod
+device_info            28672  4 oplus23971_boe_nt36532_vdo_90hz,oplus_chg,oplus_bsp_tp_comon,ufs_mediatek_dbg
+8250_mtk               28672  0
+mtk_boot_common        24576  6 oplus23971_boe_nt36532_vdo_90hz,i2c_mt65xx,oplus_chg,8250_mtk,mediatek_drm,oplus_bsp_tp_comon
+mt6358_regulator       40960  4
+mtk_spmi_pmic          28672  0
+spmi_mtk_pmif          73728  0
+regmap_spmi            16384  1 mtk_spmi_pmic
+rtc_mt6397             32768  1
+mt6397                 57344  0
+mtk_pmic_wrap          77824  0
+mtk_uart_apdma         40960  0
+mtk_cqdma              36864  0
+mtk_slbc               20480  2 mediatek_drm,mtk_mml
+mtk_icc_core           40960  3 mmqos_common,mediatek_drm,mtk_mml
+mtk_smi               147456  4 mmqos_common,mtk_smi_dbg,mediatek_drm,mtk_mml
+mtk_emi                32768  0
+mtk_dvfsrc_devfreq     16384  0
+mtk_dvfsrc_regulator    28672  6
+mtk_dvfsrc             69632  5 mtk_dvfsrc_devfreq,musb_boost,mtk_dvfsrc_helper,mtk_emi,mtk_dvfsrc_regulator
+mtk_dramc              32768  2 mmqos_common,mtk_dvfsrc_helper
+tinysys_scmi           24576  1
+mtk_tinysys_ipi        28672  0
+mtk_rpmsg_mbox         20480  1 mtk_tinysys_ipi
+mtk_mbox_mailbox       20480  2
+mtk_mbox               36864  2 mtk_tinysys_ipi,mtk_rpmsg_mbox
+pd_chk_mt6789          16384  0
+clk_chk_mt6789         24576  1 pd_chk_mt6789
+clk_bringup            16384  0
+mtk_scpsys_bringup     16384  0
+mtk_scpsys_mt6789      24576  0
+mtk_scpsys             98304  2 mtk_scpsys_mt6789,mtk_dvfsrc
+clk_mt6789_mfgcfg      16384  0
+clk_mt6789_vcodec      16384  0
+clk_mt6789_img         16384  0
+clk_mt6789_cam         16384  0
+clk_mt6789_audiosys    16384  0
+clk_mt6789_impen       16384  0
+clk_mt6789_disp_dsc    16384  0
+clk_mt6789_bus         20480  0
+clk_mt6789_i2c         16384  0
+clk_mt6789_mmsys       20480  0
+clk_mt6789             40960  0
+clk_common            348160  13 clk_mt6789_cam,clk_mt6789_mmsys,clk_mt6789_img,clk_mt6789,clk_mt6789_disp_dsc,pd_chk_mt6789,clk_mt6789_bus,clk_mt6789_impen,clk_mt6789_i2c,clk_mt6789_mfgcfg,clk_mt6789_audiosys,clk_chk_mt6789,clk_mt6789_vcodec
+pinctrl_mt6789         86016  10
+pinctrl_mtk_v2         98304  26 pinctrl_mt6789,pinctrl_mtk_common_v2_debug
+oplus_bootargs         16384  0
+oplus_project          28672  9 oplus_bsp_tp_custom,ktz8866,mt6375_charger,i2c_mt65xx,oplus_chg,device_info,mediatek_drm,pinctrl_mtk_v2,mtk_kpd
+buildvariant           16384  1 oplus_project
+oplusboot              20480  2 oplus_bsp_tp_comon,oplus_project
+device_apc_mt6789      53248  0
+device_apc_common      57344  3 mtk_cmdq_drv_ext,device_apc_mt6789,clk_chk_mt6789
+sec_rng                16384  0
+mtk_wdt                24576  1
+nvmem_mtk_devinfo      16384  0
+log_store              28672  0
+mtk_printk_ctrl        24576  0
+aee_aed                86016  12 mtk_smi,device_apc_common,ufs_mediatek_mod,mtk_cmdq_drv_ext,mediatek_drm,mtk_dvfsrc_helper,spmi_mtk_pmif,emi_mpu,iommu_debug,mmprofile,musb_hdrc,clk_common
+mtk_disp_notify        16384  4 oplus23971_boe_nt36532_vdo_90hz,oplus_chg,mediatek_drm,oplus_bsp_tp_comon
+mrdump                192512  4 aee_aed,blocktag,mediatek_drm,ufs_mediatek_dbg
+dbgtop_drm             24576  0
+bootprof               28672  0
+mkp                    57344  0
+--- /proc/mounts ---
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+dev /dev tmpfs rw,relatime,mode=755 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,relatime,mode=755 0 0
+none /sys/kernel/config configfs rw,relatime 0 0
+/dev/sdc73 /userdata ext4 rw,noatime 0 0
+overlay / overlay rw,relatime,lowerdir=/lower,upperdir=/tmpmnt/persist/upper,workdir=/tmpmnt/persist/work 0 0
+devpts /dev/pts devpts rw,relatime,gid=5,mode=620,ptmxmode=000 0 0
+tmpfs /dev/shm tmpfs rw,relatime 0 0
+binder /dev/binderfs binder rw,relatime,max=1048576 0 0
+securityfs /sys/kernel/security securityfs rw,nosuid,nodev,noexec,relatime 0 0
+selinuxfs /sys/fs/selinux selinuxfs rw,nosuid,noexec,relatime 0 0
+tmpfs /run/lock tmpfs rw,nosuid,nodev,noexec,relatime,size=5120k 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0
+none /sys/fs/bpf bpf rw,nosuid,nodev,noexec,relatime,mode=700 0 0
+debugfs /sys/kernel/debug debugfs rw,nosuid,nodev,noexec,relatime 0 0
+tracefs /sys/kernel/tracing tracefs rw,nosuid,nodev,noexec,relatime 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev,relatime 0 0
+none /run/credentials/systemd-sysusers.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+fusectl /sys/fs/fuse/connections fusectl rw,nosuid,nodev,noexec,relatime 0 0
+none /run/credentials/systemd-sysctl.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup-dev.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+/dev/mapper/lrd-super-vendor_a /vendor erofs ro,relatime,user_xattr,acl,cache_strategy=readaround 0 0
+/dev/mapper/lrd-super-odm_a /odm erofs ro,relatime,user_xattr,acl,cache_strategy=readaround 0 0
+/dev/mapper/lrd-super-vendor_dlkm_a /vendor_dlkm ext4 ro,relatime 0 0
+/dev/mapper/lrd-super-odm_dlkm_a /odm_dlkm ext4 ro,relatime 0 0
+--- /run/libredroid/profile.env ---
+# LibreDroid Precompiled Profile: OP5DA6L1
+LRD_DEVICE_CODENAME="OP5DA6L1"
+LRD_DEVICE_MODEL="OnePlus Pad Go"
+LRD_DEVICE_MANUFACTURER="OnePlus"
+LRD_FORM_FACTOR="tablet"
+LRD_SOC="mt6789"
+LRD_SCALE="1.0"
+LRD_PRIMARY_OUTPUT="DSI-1"
+LRD_TRANSFORM="normal"
+LRD_VNDK="33"
+LRD_HALIUM="13"
+LRD_COMPOSITOR="phoc-hybris"
+LRD_SESSION_UI="phosh"
+LRD_FF_SCALE="-1.0"
+GDK_SCALE="1"
+GDK_DPI_SCALE="1.0"
+QT_SCALE_FACTOR="1.0"
+WLR_LIBINPUT_NO_CONFIG="1"
+HYBRIS_LD_LIBRARY_PATH="/usr/lib/libhybris/arm64-v8a/vndk-33"
+LRD_WAYDROID_ENABLE="true"
+LRD_EGRESS_MODE="tunnel_only"
+LRD_KILLSWITCH="true"
+--- hw-bringup ---
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+Mounted vendor_a -> /vendor (/dev/mapper/lrd-super-vendor_a)
+Mounted odm_a -> /odm (/dev/mapper/lrd-super-odm_a)
+Mounted vendor_dlkm_a -> /vendor_dlkm (/dev/mapper/lrd-super-vendor_dlkm_a)
+Mounted odm_dlkm_a -> /odm_dlkm (/dev/mapper/lrd-super-odm_dlkm_a)
+lrd-super-mount: mounted=4 from /dev/sdc72
+/dev/dri:
+total 0
+drwxr-xr-x  3 root root      80 Jan  1 08:25 .
+drwxr-xr-x 16 root root    3700 Jan  1 08:25 ..
+drwxr-xr-x  2 root root      60 Jan  1 08:25 by-path
+crw-rw----  1 root video 226, 0 Jan  1 08:25 card0
+
+/dev/input:
+total 0
+drwxr-xr-x  3 root root     140 Jan  1 08:25 .
+drwxr-xr-x 16 root root    3700 Jan  1 08:25 ..
+drwxr-xr-x  2 root root     100 Jan  1 08:25 by-path
+crw-rw----  1 root input 13, 64 Jan  1 08:25 event0
+crw-rw----  1 root input 13, 65 Jan  1 08:25 event1
+crw-rw----  1 root input 13, 66 Jan  1 08:25 event2
+crw-rw----  1 root input 13, 67 Jan  1 08:25 event3
+
+/sys/class/backlight:
+total 0
+drwxr-xr-x  2 root root 0 Jan  1 08:25 .
+drwxr-xr-x 83 root root 0 Jan  1 08:25 ..
+
+/sys/class/drm:
+total 0
+drwxr-xr-x  2 root root    0 Jan  1 08:25 .
+drwxr-xr-x 83 root root    0 Jan  1 08:25 ..
+lrwxrwxrwx  1 root root    0 Jan  1 08:25 card0 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0
+lrwxrwxrwx  1 root root    0 Jan  1 08:25 card0-DSI-1 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-DSI-1
+lrwxrwxrwx  1 root root    0 Jan  1 08:25 card0-Writeback-1 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-Writeback-1
+lrwxrwxrwx  1 root root    0 Jan  1 08:25 card0-Writeback-2 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-Writeback-2
+lrwxrwxrwx  1 root root    0 Jan  1 08:25 ttm -> ../../devices/virtual/drm/ttm
+-r--r--r--  1 root root 4096 Jan  1 08:25 version
+--- systemctl status ---
+starting
+  UNIT LOAD ACTIVE SUB DESCRIPTION
+0 loaded units listed.
+  sys-module-configfs.device                                        loaded active plugged   /sys/module/configfs
+  sys-module-fuse.device                                            loaded active plugged   /sys/module/fuse
+  -.mount                                                           loaded active mounted   Root Mount
+  dev-binderfs.mount                                                loaded active mounted   /dev/binderfs
+  odm.mount                                                         loaded active mounted   /odm
+  odm_dlkm.mount                                                    loaded active mounted   /odm_dlkm
+  run-credentials-systemd\x2dsysctl.service.mount                   loaded active mounted   /run/credentials/systemd-sysctl.service
+  run-credentials-systemd\x2dsysusers.service.mount                 loaded active mounted   /run/credentials/systemd-sysusers.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup.service.mount        loaded active mounted   /run/credentials/systemd-tmpfiles-setup.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup\x2ddev.service.mount loaded active mounted   /run/credentials/systemd-tmpfiles-setup-dev.service
+  sys-fs-fuse-connections.mount                                     loaded active mounted   FUSE Control File System
+  sys-kernel-config.mount                                           loaded active mounted   Kernel Configuration File System
+  sys-kernel-debug.mount                                            loaded active mounted   Kernel Debug File System
+  sys-kernel-tracing.mount                                          loaded active mounted   Kernel Trace File System
+  tmp.mount                                                         loaded active mounted   /tmp
+  userdata.mount                                                    loaded active mounted   /userdata
+  vendor.mount                                                      loaded active mounted   /vendor
+  vendor_dlkm.mount                                                 loaded active mounted   /vendor_dlkm
+  systemd-ask-password-console.path                                 loaded active waiting   Dispatch Password Requests to Console Directory Watch
+  systemd-ask-password-wall.path                                    loaded active waiting   Forward Password Requests to Wall Directory Watch
+  init.scope                                                        loaded active running   System and Service Manager
+  dbus.service                                                      loaded active running   D-Bus System Message Bus
+  lrd-cgroup.service                                                loaded active exited    LibreDroid cgroup v2 Slice & Daemon Resource Limits
+  lrd-hw-bringup.service                                            loaded active exited    LibreMobile Hardware Vendor Mount & Display/Touch Bringup
+  lrd-probe-httpd.service                                           loaded active running   LibreMobile Read-Only Boot Probe HTTP Responder
+  lrd-profile.service                                               loaded active exited    LibreDroid Profile Application Service
+  lrd-ttygs0-getty.service                                          loaded active running   LibreMobile USB Gadget Serial Getty (ttyGS0)
+  lrd-usb-gadget.service                                            loaded active exited    LibreMobile USB Gadget (CDC-ECM + CDC-ACM)
+  ssh.service                                                       loaded active running   OpenBSD Secure Shell server
+  systemd-journal-flush.service                                     loaded active exited    Flush Journal to Persistent Storage
+  systemd-journald.service                                          loaded active running   Journal Service
+  systemd-logind.service                                            loaded active running   User Login Management
+  systemd-modules-load.service                                      loaded active exited    Load Kernel Modules
+  systemd-random-seed.service                                       loaded active exited    Load/Save Random Seed
+  systemd-sysctl.service                                            loaded active exited    Apply Kernel Variables
+  systemd-sysusers.service                                          loaded active exited    Create System Users
+  systemd-tmpfiles-setup-dev.service                                loaded active exited    Create Static Device Nodes in /dev
+  systemd-tmpfiles-setup.service                                    loaded active exited    Create Volatile Files and Directories
+  systemd-udev-trigger.service                                      loaded active exited    Coldplug All udev Devices
+  systemd-udevd.service                                             loaded active running   Rule-based Manager for Device Events and Files
+  systemd-update-utmp.service                                       loaded active exited    Record System Boot/Shutdown in UTMP
+  systemd-user-sessions.service                                     loaded active exited    Permit User Sessions
+  -.slice                                                           loaded active active    Root Slice
+  lrd.slice                                                         loaded active active    LibreDroid services
+  system-modprobe.slice                                             loaded active active    Slice /system/modprobe
+  system.slice                                                      loaded active active    System Slice
+  user.slice                                                        loaded active active    User and Session Slice
+  dbus.socket                                                       loaded active running   D-Bus System Message Bus Socket
+  systemd-initctl.socket                                            loaded active listening initctl Compatibility Named Pipe
+  systemd-journald-audit.socket                                     loaded active running   Journal Audit Socket
+  systemd-journald-dev-log.socket                                   loaded active running   Journal Socket (/dev/log)
+  systemd-journald.socket                                           loaded active running   Journal Socket
+  systemd-udevd-control.socket                                      loaded active running   udev Control Socket
+  systemd-udevd-kernel.socket                                       loaded active running   udev Kernel Socket
+  basic.target                                                      loaded active active    Basic System
+  cryptsetup.target                                                 loaded active active    Local Encrypted Volumes
+  getty.target                                                      loaded active active    Login Prompts
+  integritysetup.target                                             loaded active active    Local Integrity Protected Volumes
+  local-fs.target                                                   loaded active active    Local File Systems
+  network-pre.target                                                loaded active active    Preparation for Network
+  paths.target                                                      loaded active active    Path Units
+  slices.target                                                     loaded active active    Slice Units
+  sockets.target                                                    loaded active active    Socket Units
+  swap.target                                                       loaded active active    Swaps
+  sysinit.target                                                    loaded active active    System Initialization
+  timers.target                                                     loaded active active    Timer Units
+  veritysetup.target                                                loaded active active    Local Verity Protected Volumes
+  systemd-tmpfiles-clean.timer                                      loaded active waiting   Daily Cleanup of Temporary Directories
+=== END BOOT PROBE ===

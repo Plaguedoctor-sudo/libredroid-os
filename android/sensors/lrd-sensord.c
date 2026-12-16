@@ -68,7 +68,14 @@ static int read_sysfs_int(const char *path, int *out) {
     return 0;
 }
 
+static int simulation_enabled(void) {
+    const char *sim = getenv("LRD_SIMULATE");
+    const char *env = getenv("LRD_SENSORS_SIMULATE");
+    return (sim && strcmp(sim, "1") == 0) || (env && strcmp(env, "1") == 0);
+}
+
 static void poll_physical_iio_hardware(void) {
+    g_hardware_iio_detected = 0;
     DIR *d = opendir(IIO_BASE_DIR);
     if (!d) return;
 
@@ -190,44 +197,66 @@ static void handle_client(int cfd) {
 
     if (strcmp(cmd, "status") == 0) {
         poll_physical_iio_hardware();
-        if (g_hardware_iio_detected) {
-            update_orientation();
-            update_brightness();
+        if (!g_hardware_iio_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"error\",\"error\":\"NO_IIO_HARDWARE\",\"hardware_iio_active\":false,\"simulated\":false,\"message\":\"No Linux IIO sensor hardware detected; set LRD_SIMULATE=1 for tests.\"}\n");
+        } else {
+            if (g_hardware_iio_detected) {
+                update_orientation();
+                update_brightness();
+            }
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"ok\",\"hardware_iio_active\":%s,\"simulated\":%s,\"orientation\":\"%s\",\"accel\":{\"x\":%d,\"y\":%d,\"z\":%d},"
+                "\"proximity\":{\"near\":%s,\"screen_blanked\":%s},"
+                "\"ambient_light\":{\"lux\":%d,\"brightness_pct\":%d},"
+                "\"compass\":{\"heading_deg\":%d}}\n",
+                g_hardware_iio_detected ? "true" : "false",
+                g_hardware_iio_detected ? "false" : "true",
+                g_sensors.orientation, g_sensors.accel_x, g_sensors.accel_y, g_sensors.accel_z,
+                g_sensors.proximity_near ? "true" : "false",
+                g_sensors.screen_blanked ? "true" : "false",
+                g_sensors.ambient_lux, g_sensors.auto_brightness_pct,
+                g_sensors.compass_heading);
         }
-        snprintf(resp, sizeof(resp),
-            "{\"status\":\"ok\",\"hardware_iio_active\":%s,\"orientation\":\"%s\",\"accel\":{\"x\":%d,\"y\":%d,\"z\":%d},"
-            "\"proximity\":{\"near\":%s,\"screen_blanked\":%s},"
-            "\"ambient_light\":{\"lux\":%d,\"brightness_pct\":%d},"
-            "\"compass\":{\"heading_deg\":%d}}\n",
-            g_hardware_iio_detected ? "true" : "false",
-            g_sensors.orientation, g_sensors.accel_x, g_sensors.accel_y, g_sensors.accel_z,
-            g_sensors.proximity_near ? "true" : "false",
-            g_sensors.screen_blanked ? "true" : "false",
-            g_sensors.ambient_lux, g_sensors.auto_brightness_pct,
-            g_sensors.compass_heading);
     }
     else if (strcmp(cmd, "set-accel") == 0) {
-        g_sensors.accel_x = v1;
-        g_sensors.accel_y = v2;
-        g_sensors.accel_z = v3;
-        update_orientation();
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"orientation\":\"%s\"}\n", g_sensors.orientation);
+        if (!simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"SIMULATION_DISABLED\",\"message\":\"Simulated sensor injection requires LRD_SIMULATE=1\"}\n");
+        } else {
+            g_sensors.accel_x = v1;
+            g_sensors.accel_y = v2;
+            g_sensors.accel_z = v3;
+            update_orientation();
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"simulated\":true,\"orientation\":\"%s\"}\n", g_sensors.orientation);
+        }
     }
     else if (strcmp(cmd, "set-proximity") == 0) {
-        update_proximity(v1 ? 1 : 0);
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"proximity_near\":%s,\"screen_blanked\":%s}\n",
-            g_sensors.proximity_near ? "true" : "false",
-            g_sensors.screen_blanked ? "true" : "false");
+        if (!simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"SIMULATION_DISABLED\",\"message\":\"Simulated proximity injection requires LRD_SIMULATE=1\"}\n");
+        } else {
+            update_proximity(v1 ? 1 : 0);
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"simulated\":true,\"proximity_near\":%s,\"screen_blanked\":%s}\n",
+                g_sensors.proximity_near ? "true" : "false",
+                g_sensors.screen_blanked ? "true" : "false");
+        }
     }
     else if (strcmp(cmd, "set-lux") == 0) {
-        g_sensors.ambient_lux = v1;
-        update_brightness();
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"lux\":%d,\"brightness_pct\":%d}\n",
-            g_sensors.ambient_lux, g_sensors.auto_brightness_pct);
+        if (!simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"SIMULATION_DISABLED\",\"message\":\"Simulated ambient light injection requires LRD_SIMULATE=1\"}\n");
+        } else {
+            g_sensors.ambient_lux = v1;
+            update_brightness();
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"simulated\":true,\"lux\":%d,\"brightness_pct\":%d}\n",
+                g_sensors.ambient_lux, g_sensors.auto_brightness_pct);
+        }
     }
     else if (strcmp(cmd, "set-compass") == 0) {
-        g_sensors.compass_heading = (v1 % 360 + 360) % 360;
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"heading_deg\":%d}\n", g_sensors.compass_heading);
+        if (!simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"SIMULATION_DISABLED\",\"message\":\"Simulated compass injection requires LRD_SIMULATE=1\"}\n");
+        } else {
+            g_sensors.compass_heading = (v1 % 360 + 360) % 360;
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"simulated\":true,\"heading_deg\":%d}\n", g_sensors.compass_heading);
+        }
     }
     else {
         snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Unknown sensor command\"}\n");

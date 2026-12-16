@@ -4,7 +4,7 @@
 
 #include <tunables/global>
 
-/usr/sbin/lrd-egressd flags=(attach_disconnected) {
+/usr/bin/lrd-egressd flags=(attach_disconnected) {
   #include <abstractions/base>
   #include <abstractions/python>
 

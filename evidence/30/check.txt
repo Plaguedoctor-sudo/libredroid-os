@@ -1,0 +1,6 @@
+new_release_fpr=D5318FB29F04AF2A86F1DB2617488F004BEAB37C
+old sig under old pin: ACCEPT
+new sig under old pin: REJECT
+new sig under new pin: ACCEPT
+old sig under new pin: REJECT
+revocation by root: VALID

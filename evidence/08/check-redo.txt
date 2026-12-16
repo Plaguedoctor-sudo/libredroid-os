@@ -1,0 +1,17 @@
+=== OP5DA6L1 firmware gate ===
+Device: OP5DA6L1 -> APPROVED (T2)
+exit=0
+=== vidofnir firmware gate ===
+Device: vidofnir -> REFUSED (REFUSED)
+Rejections:
+  xx Incomplete local stock firmware backup for 'vidofnir'; release is impossible.
+exit=1
+=== resolver for buildable device ===
+boot: /home/alpha/fkgugal/out-pad-go/stock_boot.img (67108864 bytes)
+vendor_boot: /home/alpha/fkgugal/out-pad-go/vendor_boot_a.img (67108864 bytes)
+dtbo: /home/alpha/fkgugal/out-pad-go/dtbo_a.img (3100672 bytes)
+vbmeta: /home/alpha/fkgugal/out-pad-go/vbmeta_a.img (8192 bytes)
+vbmeta_system: /home/alpha/fkgugal/out-pad-go/vbmeta_system_a.img (4096 bytes)
+vbmeta_vendor: /home/alpha/fkgugal/out-pad-go/vbmeta_vendor_a.img (4096 bytes)
+✔ All 6 stock partitions resolved for OP5DA6L1
+exit=0

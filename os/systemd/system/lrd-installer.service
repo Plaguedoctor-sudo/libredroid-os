@@ -1,0 +1,20 @@
+[Unit]
+Description=LibreDroid Guided Bare-Metal Installer
+ConditionKernelCommandLine=libredroid.installer=1
+After=systemd-user-sessions.service local-fs.target
+Conflicts=getty@tty1.service lrd-shell.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lrd-installer
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+NoNewPrivileges=no
+
+[Install]
+WantedBy=multi-user.target

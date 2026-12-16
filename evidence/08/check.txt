@@ -1,0 +1,28 @@
+=== OP5DA6L1 ===
+{
+  "device": "OP5DA6L1",
+  "partitions": {
+    "boot": "/home/alpha/fkgugal/out-pad-go/stock_boot.img",
+    "vendor_boot": "/home/alpha/fkgugal/out-pad-go/vendor_boot_a.img",
+    "dtbo": "/home/alpha/fkgugal/out-pad-go/dtbo_a.img",
+    "vbmeta": "/home/alpha/fkgugal/out-pad-go/vbmeta_a.img",
+    "vbmeta_system": "/home/alpha/fkgugal/out-pad-go/vbmeta_system_a.img",
+    "vbmeta_vendor": "/home/alpha/fkgugal/out-pad-go/vbmeta_vendor_a.img"
+  }
+}
+resolver exit=0
+=== vidofnir ===
+xx No local dtbo.img for vidofnir (Volla Phone X23).
+  Searched:
+    /home/alpha/fkgugal/stock_firmware/Volla_Phone_X23_MT6789/Firmware/IMAGES/dtbo.img
+    /home/alpha/fkgugal/halium-vidofnir/partitions/dtbo.img
+  Provide a stock backup via LRD_STOCK_FIRMWARE_<CODENAME> or place it in
+  one of the directories above. Vendor firmware is never committed to git.
+resolver exit=2
+=== sha256 of OP5DA6L1 resolved images ===
+3a247d26a04f43d3558f4eddf22a97d18695c73bdb4625b82b909894c05b725c  /home/alpha/fkgugal/out-pad-go/stock_boot.img
+44950045010a7aa1ef272a3096537700adb73ad40c9db796173678090f1c66df  /home/alpha/fkgugal/out-pad-go/vendor_boot_a.img
+5df7c68cec402e9ca2a73f5b55d522cfd1d6a86136e51be93da0f0a3f39204a5  /home/alpha/fkgugal/out-pad-go/dtbo_a.img
+4fadeaae0833b4798d5d4536e7b77d21db7c99eb5dcc65303b30e2f9abf0e7c3  /home/alpha/fkgugal/out-pad-go/vbmeta_a.img
+46873e59f2b695dc6aae66d09238c10d3931096ab5688e71c04fd4c86dc06272  /home/alpha/fkgugal/out-pad-go/vbmeta_system_a.img
+03091b8622c343e6492a4abb35139d6ede7479a6b6762b738d8cbdff4c532a0f  /home/alpha/fkgugal/out-pad-go/vbmeta_vendor_a.img

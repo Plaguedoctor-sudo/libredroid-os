@@ -1,0 +1,8 @@
+--- package provenance in image ---
+dash	0.5.12-2	arm64
+python3-minimal	3.11.2-1+b1	arm64
+python3.11-minimal	3.11.2-6	arm64
+systemd	252.17-1~deb12u1	arm64
+systemd-sysv	252.17-1~deb12u1	arm64
+--- manifest field ---
+usr/share/doc/libremobile/base-packages.txt

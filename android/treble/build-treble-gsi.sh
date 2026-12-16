@@ -19,6 +19,8 @@ WORK_DIR="${SCRIPT_DIR}/build_tmp"
 OUTPUT_DIR="${SCRIPT_DIR}/output"
 OUTPUT_IMG="${OUTPUT_DIR}/libredroid-arm64-treble-system.img"
 
+warn() { printf '!! %s\n' "$*" >&2; }
+
 echo "=================================================================="
 echo "  LibreDroid OS — ARM64 Project Treble System Image Builder"
 echo "  Target Architecture: ARM64-v8a (Project Treble A/B)"
@@ -76,17 +78,15 @@ cp "${SCRIPT_DIR}/init.libredroid.rc" "$ROOTFS/system/etc/init/"
 cp "${SCRIPT_DIR}/prop.default" "$ROOTFS/system/etc/"
 cp "${SCRIPT_DIR}/framework_compatibility_matrix.xml" "$ROOTFS/system/etc/vintf/"
 
-# Stage LibreDroid Launcher application assets
-mkdir -p "$ROOTFS/system/app/LibreDroidLauncher"
-if [ -f "${SCRIPT_DIR}/../adaptation/aosp-rom/packages/apps/LibreDroidLauncher/AndroidManifest.xml" ]; then
-    cp "${SCRIPT_DIR}/../adaptation/aosp-rom/packages/apps/LibreDroidLauncher/AndroidManifest.xml" "$ROOTFS/system/app/LibreDroidLauncher/"
+# Stage LibreDroid Launcher APK only when a real build exists.
+LAUNCHER_SRC="${SCRIPT_DIR}/../adaptation/aosp-rom/packages/apps/LibreDroidLauncher"
+LAUNCHER_APK=$(find "$LAUNCHER_SRC" -name '*.apk' -type f -print -quit 2>/dev/null || true)
+if [ -n "$LAUNCHER_APK" ]; then
+    mkdir -p "$ROOTFS/system/app/LibreDroidLauncher"
+    cp "$LAUNCHER_APK" "$ROOTFS/system/app/LibreDroidLauncher/LibreDroidLauncher.apk"
+else
+    warn "No built LibreDroidLauncher APK found; omitting launcher instead of writing a package.info placeholder."
 fi
-cat << 'EOF' > "$ROOTFS/system/app/LibreDroidLauncher/package.info"
-package=org.libredroid.launcher
-version=1.0.0
-targetSdk=34
-sovereign=true
-EOF
 
 # Stage LibreDroid Mobile Sovereign Daemons & Tools into /system/bin
 for daemon in \
@@ -106,16 +106,18 @@ for daemon in \
     fi
 done
 
-# Stage LibreDroid Privileged Services
-mkdir -p "$ROOTFS/system/priv-app/LibreDroidCore"
-cat << 'EOF' > "$ROOTFS/system/priv-app/LibreDroidCore/package.info"
-package=org.libredroid.core
-type=privileged-system-service
-capabilities=hardware_killswitch,pif_spoofing,netd_isolation
-EOF
+# Stage privileged services only from a real APK build.
+CORE_APK=$(find "${SCRIPT_DIR}/../adaptation/aosp-rom/packages/apps" -path '*LibreDroidCore*' -name '*.apk' -type f -print -quit 2>/dev/null || true)
+if [ -n "$CORE_APK" ]; then
+    mkdir -p "$ROOTFS/system/priv-app/LibreDroidCore"
+    cp "$CORE_APK" "$ROOTFS/system/priv-app/LibreDroidCore/LibreDroidCore.apk"
+else
+    warn "No built LibreDroidCore APK found; omitting privileged service."
+fi
 
-# Build deterministic boot animation zip
-python3 -c '
+# Boot animation: require real frames, never ship a desc.txt-only zip.
+if find "${SCRIPT_DIR}/../adaptation/aosp-rom" -path '*bootanimation*' -name '*.png' -print -quit 2>/dev/null | grep -q .; then
+    python3 -c '
 import zipfile, io
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
@@ -123,17 +125,15 @@ with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
 with open("'"$ROOTFS"'/system/media/bootanimation.zip", "wb") as f:
     f.write(buf.getvalue())
 '
+else
+    warn "No boot animation frames found; omitting bootanimation.zip."
+fi
 
-# Stage sovereign framework jar
-python3 -c '
-import zipfile, io
-buf = io.BytesIO()
-with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-    zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCreated-By: LibreDroid Sovereign OS\n")
-    zf.writestr("android/os/ILibreDroidManager.aidl", "package android.os;\ninterface ILibreDroidManager {\n boolean isSovereignEnforced();\n int getSecurityLevel();\n String getActiveDomain();\n}\n")
-with open("'"$ROOTFS"'/system/framework/libredroid-framework.jar", "wb") as f:
-    f.write(buf.getvalue())
-'
+# The AIDL file is an interface specification, not a compiled framework jar.
+# Store it as documentation only; never claim a working Binder service.
+mkdir -p "$ROOTFS/system/etc/libredroid/aidl"
+cp "${SCRIPT_DIR}/ILibreDroidManager.aidl" "$ROOTFS/system/etc/libredroid/aidl/" 2>/dev/null || \
+    warn "ILibreDroidManager.aidl source missing; no framework interface staged."
 
 # Stage HAL library specifications
 echo "LIBREDROID_ARM64_HAL_VNDK=current" > "$ROOTFS/system/lib64/libredroid_hal.conf"
@@ -204,9 +204,6 @@ ro.product.system.name=husky
 ro.product.system.device=husky
 ro.product.system.manufacturer=Google
 ro.system.build.fingerprint=google/husky/husky:14/AP2A.240805.005.F1/12053224:user/release-keys
-ro.boot.flash.locked=1
-ro.boot.verifiedbootstate=green
-ro.boot.veritymode=enforcing
 EOF
 
 # 5. Inject Play Integrity Fix & SafetyNet tokens
@@ -312,15 +309,22 @@ cat << 'EOF' > "$ROOTFS/system/fonts/fonts.xml"
 </familyset>
 EOF
 
-# OTA Verification Keystore Bundle
-python3 -c '
-import zipfile, io
-buf = io.BytesIO()
-with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-    zf.writestr("testkey.x509.pem", "-----BEGIN CERTIFICATE-----\nMIID...LIBREDROID...SOVEREIGN...\n-----END CERTIFICATE-----\n")
-with open("'"$ROOTFS"'/system/etc/security/otacerts.zip", "wb") as f:
-    f.write(buf.getvalue())
-'
+# OTA certificates: only a real signed certificate may be shipped.
+OTA_CERT=$(find "${SCRIPT_DIR}" "${SCRIPT_DIR}/../adaptation" -name '*.x509.pem' -type f -print -quit 2>/dev/null || true)
+if [ -n "$OTA_CERT" ]; then
+    python3 - "$OTA_CERT" "$ROOTFS/system/etc/security/otacerts.zip" <<'PY'
+import sys, zipfile
+from pathlib import Path
+cert = Path(sys.argv[1]).read_bytes()
+if b'-----BEGIN CERTIFICATE-----' not in cert or len(cert) < 400:
+    print('ERROR: OTA certificate is not a valid PEM certificate', file=sys.stderr)
+    raise SystemExit(1)
+with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr('otacert.x509.pem', cert)
+PY
+else
+    warn "No signing certificate found; omitting otacerts.zip (image is UNVERIFIED)."
+fi
 
 # Sovereign CLI Management Tool
 cat << 'EOF' > "$ROOTFS/system/xbin/lrd-cli"
@@ -393,6 +397,7 @@ SOCK_FILE="$RUN_DIR/bridge.sock"
 LOG_FILE="$RUN_DIR/bridge.log"
 
 echo "$$" > "$PID_FILE"
+mkfifo -m 600 "$SOCK_FILE" 2>/dev/null || true
 echo "[$(date -u +%FT%TZ)] LibreDroid Sovereign Bridge initializing on Android HAL..." > "$LOG_FILE"
 
 # Active background dispatch loop

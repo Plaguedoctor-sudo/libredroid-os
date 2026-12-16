@@ -1,0 +1,44 @@
+# Step 42 check — signed per-slot verity metadata + public key in initramfs
+UTC: 2026-12-16T12:46:14Z
+--- Test 1: dedicated verity keypair published ---
+verity fingerprint: f148443afae477cb95563f5dbbfddbbc
+--- Test 2: initramfs builder embeds verity.pub.pem and strict verity.conf ---
+[1;36m::[0m init
+[1;36m::[0m cpio
+[1;36m::[0m initramfs.cpio.gz  8,0M
+sbin/verity-open.sh
+etc/lrd/keys/verity.pub.pem
+etc/lrd/verity.conf
+--- Test 3: package release emits signed per-slot lrd-verity_{a,b}.json and veritysetup verify passes ---
+total 24
+drwxrwxrwx 2 alpha alpha 4096 Nov 14  2023 .
+drwxrwxrwx 3 alpha alpha 4096 Nov 14  2023 ..
+-rw-rw-rw- 1 alpha alpha  536 Nov 14  2023 lrd-verity_a.json
+-rw-rw-rw- 1 alpha alpha  512 Nov 14  2023 lrd-verity_a.json.sig
+-rw-rw-rw- 1 alpha alpha  536 Nov 14  2023 lrd-verity_b.json
+-rw-rw-rw- 1 alpha alpha  512 Nov 14  2023 lrd-verity_b.json.sig
+Verified OK
+[1;36m::[0m signature
+Verified OK
+  ok
+[1;36m::[0m metadata sanity
+[1;36m::[0m hash tree (full walk — this reads the whole rootfs)
+  veritysetup verify: ok
+[1;36m::[0m rootfs content hash
+8f4cdef25a5f1d55b6530e3cd806d52d4b27055647145f28e339e193e8e134cd
+Verified OK
+[1;36m::[0m signature
+Verified OK
+  ok
+[1;36m::[0m metadata sanity
+[1;36m::[0m hash tree (full walk — this reads the whole rootfs)
+  veritysetup verify: ok
+[1;36m::[0m rootfs content hash
+8f4cdef25a5f1d55b6530e3cd806d52d4b27055647145f28e339e193e8e134cd
+--- Test 4: bad signature causes verity-open.sh to refuse boot (rc=2) ---
+tampered signature rc=2
+[verity] policy=strict image=/tmp/tmp.MO1Cm9CO7S/bundle/OP5DA6L1/rootfs.img slot=a
+[verity] SIGNATURE INVALID
+[verity] metadata signature missing/invalid under policy=strict
+
+PASS: signed per-slot metadata verifies with veritysetup; initramfs embeds key; bad signature fails boot.

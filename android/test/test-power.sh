@@ -15,6 +15,13 @@ IRQ_WAKE="$MOBILE_ROOT/power/lrd-irq-wake.sh"
 BATTERY_GUARD="$MOBILE_ROOT/power/lrd-battery-guardian.sh"
 SERVICE_FILE="$MOBILE_ROOT/power/lrd-wakelockd.service"
 
+if file "$WAKELOCKD" 2>/dev/null | grep -q aarch64; then
+    SIM_DIR="/tmp/lrd-host-sim"
+    mkdir -p "$SIM_DIR"
+    gcc -O2 -Wall "$MOBILE_ROOT/power/lrd-wakelockd.c" -o "$SIM_DIR/lrd-wakelockd" -lpthread
+    WAKELOCKD="$SIM_DIR/lrd-wakelockd"
+fi
+
 PASSED=0
 FAILED=0
 
@@ -39,6 +46,28 @@ assert_ok "lrd-power CLI exists and executable" test -x "$POWER_CTL"
 assert_ok "lrd-irq-wake.sh script exists and executable" test -x "$IRQ_WAKE"
 assert_ok "lrd-battery-guardian.sh script exists and executable" test -x "$BATTERY_GUARD"
 assert_ok "lrd-power.service systemd unit exists" test -f "$SERVICE_FILE"
+
+# Fail-closed checks without LRD_SIMULATE=1
+test_fail_closed_power() {
+    local rc=0
+    env -u LRD_SIMULATE "$IRQ_WAKE" setup >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE "$BATTERY_GUARD" set 80 >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+
+    env -u LRD_SIMULATE -u LRD_POWER_SIMULATE "$WAKELOCKD" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 0.3
+    local out
+    out=$("$POWER_CTL" status 2>&1) || true
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    echo "$out" | grep -q 'NO_POWER_SYSFS\|"status":"error"'
+}
+assert_ok "Fail-closed refusal on power sysfs/wakelock without LRD_SIMULATE=1" test_fail_closed_power
+
+export LRD_SIMULATE=1
 
 # Test Hardware IRQ Wakeup Sources
 test_irq_wakeup() {
@@ -65,8 +94,8 @@ test_battery_guardian() {
 assert_ok "Battery Guardian 80% charge threshold limiter (Li-ion longevity protection)" test_battery_guardian
 
 # Start Wake-Lock Daemon
-echo "[*] Spawning lrd-wakelockd test instance..."
-"$WAKELOCKD" &
+echo "[*] Spawning lrd-wakelockd test instance (LRD_SIMULATE=1)..."
+LRD_SIMULATE=1 "$WAKELOCKD" &
 DAEMON_PID=$!
 sleep 0.3
 

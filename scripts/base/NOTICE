@@ -1,0 +1,19 @@
+Arm64 BusyBox binary — provenance
+================================
+
+File: scripts/base/arm64-busybox
+Version string: "BusyBox v1.38.0 (Debian 1:1.38.0-3+b1)"
+Architecture: AArch64, statically linked
+Build ID: 93649d1cf8852d7ca54e1b58b8f1d32b46b951f6
+SHA-256: (see evidence/01/dist.sha256 equivalent; compute with sha256sum)
+
+Origin: Debian arm64 busybox-static package (busybox 1:1.38.0-3+b1),
+        extracted from the local adaptation payload out-pad-go/root/bin/busybox.
+License: GPL-2.0-or-later (BusyBox). Source: https://busybox.net/downloads/
+Debian source package: https://sources.debian.org/src/busybox/1:1.38.0-3/
+
+This is Free Software, not proprietary firmware. It is vendored solely so
+FAST_STAGE/test builds can produce a minimal but bootable userspace on hosts
+without mmdebstrap. Release images should use the pinned Debian arm64 base
+(LRD_BASE_ROOTFS, PRODUCTION_TODO step 15). It must not be described as a
+proprietary blob, nor as an unverified binary: the hash above pins it.

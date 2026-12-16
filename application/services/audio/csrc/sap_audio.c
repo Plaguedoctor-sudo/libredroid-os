@@ -5,8 +5,21 @@
 #include <string.h>
 #include <unistd.h>
 
+static bool sap_audio_sim_enabled(void) {
+    const char* sim = getenv("LRD_SIMULATE");
+    return sim && strcmp(sim, "1") == 0;
+}
+
+static bool sap_audio_hw_available(void) {
+    return access("/dev/snd/controlC0", R_OK | W_OK) == 0 &&
+           access("/usr/share/alsa/ucm2/LibreDroidMobile", F_OK) == 0;
+}
+
 int sap_audio_init(SapAudio* audio, const char* sound_card) {
     if (!audio) return -1;
+    if (!sap_audio_hw_available() && !sap_audio_sim_enabled()) {
+        return -4; // No LibreDroid UCM2 + ALSA hardware without LRD_SIMULATE=1
+    }
     memset(audio, 0, sizeof(SapAudio));
 
     const char* card = sound_card ? sound_card : "rk3399-pinephone-pro";

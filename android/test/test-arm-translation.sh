@@ -53,6 +53,18 @@ assert data["INTEGRITY"]["MEETS_DEVICE_INTEGRITY"] is True
 }
 assert_ok "Certified Play Integrity Fix profile verification (Pixel 8 Pro fingerprint)" test_pif_json
 
+# Fail-closed check without writable binfmt_misc or LRD_SIMULATE=1 (on x86_64)
+test_arm_bridge_fail_closed() {
+    if [ "$(uname -m)" != "aarch64" ] && { [ ! -w /proc/sys/fs/binfmt_misc/register ] || [ ! -x /usr/bin/qemu-aarch64-static ]; }; then
+        local rc=0
+        env -u LRD_SIMULATE "$ARM_BRIDGE" setup >/dev/null 2>&1 || rc=$?
+        [ "$rc" -ne 0 ]
+    fi
+}
+assert_ok "Fail-closed refusal for ARM bridge on x86_64 without binfmt_misc/qemu-aarch64-static or LRD_SIMULATE=1" test_arm_bridge_fail_closed
+
+export LRD_SIMULATE=1
+
 # Test ARM Translation Bridge Setup and Status
 test_arm_bridge_lifecycle() {
     local setup_out
@@ -65,19 +77,18 @@ test_arm_bridge_lifecycle() {
 }
 assert_ok "ARM64-to-x86 binary translation bridge provisioning & binfmt_misc hooks" test_arm_bridge_lifecycle
 
-# Test Play Integrity Injection and Verdict
+# Test Play Integrity Injection and Honest Status Reporting
 test_pif_apply_lifecycle() {
     local apply_out
     apply_out=$("$PIF_APPLY" apply)
-    echo "$apply_out" | grep -q "Play Integrity Fix applied successfully"
+    echo "$apply_out" | grep -q "Fingerprint props requested"
 
     local status_out
     status_out=$("$PIF_APPLY" status)
-    echo "$status_out" | grep -q '"MEETS_BASIC_INTEGRITY": true'
-    echo "$status_out" | grep -q '"MEETS_DEVICE_INTEGRITY": true'
-    echo "$status_out" | grep -q '"signature_spoofing": "enabled"'
+    echo "$status_out" | grep -q '"status": "props_requested"'
+    echo "$status_out" | grep -q '"integrity_verdict": "UNKNOWN - no attestation performed"'
 }
-assert_ok "Play Integrity Fix injection & microG signature spoofing validation" test_pif_apply_lifecycle
+assert_ok "Play Integrity Fix prop staging reports honest unverified attestation state" test_pif_apply_lifecycle
 
 echo "=========================================================="
 echo "Phase 12 Test Results: $PASSED passed, $FAILED failed."

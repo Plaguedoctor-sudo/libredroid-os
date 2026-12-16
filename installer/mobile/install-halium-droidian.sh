@@ -80,12 +80,11 @@ if [ "$DEVICE_STATE" = "adb" ]; then
   say "Architecture verified: ${DEV_ARCH}"
 fi
 
-# 5. Vendor Partition Protection Guarantee
-warn "CRITICAL SAFETY GUARANTEE:"
-echo "  - /vendor partition will NOT be overwritten (preserves Camera, Modem, Wi-Fi, Audio blobs)"
-echo "  - /boot & /dtbo will NOT be corrupted"
-echo "  - /efs / nvram will remain locked and protected"
-echo "  - LibreDroid will be installed cleanly to /system or rootfs partition"
+# 5. Partition scope (best-effort; verify on device)
+warn "Partition scope for this install:"
+echo "  - /vendor, /boot, /dtbo, /efs and NVRAM are NOT targeted by this script"
+echo "  - /system and (with WIPE=1) userdata are the only write targets"
+echo "  - Verify all partitions with fastboot after flashing"
 
 read -rp "Proceed with installation? (yes/no): " PROCEED
 [ "$PROCEED" != "yes" ] && die "Installation aborted by user."
@@ -95,23 +94,33 @@ say "Preparing Halium / Droidian rootfs and system overlay..."
 ROOTFS_IMG="out/droidian-${TARGET}-rootfs.img"
 SYSTEM_IMG="out/droidian-${TARGET}-system.img"
 
-if [ ! -f "$ROOTFS_IMG" ]; then
-  say "Rootfs image not found locally; building via debos definition..."
-  mkdir -p out
-  if command -v debos >/dev/null 2>&1; then
-    debos -t architecture:arm64 -t device:"${TARGET}" os/arm/droidian/debos.yaml
-  else
-    warn "debos tool not found; generating sparse rootfs descriptor for recovery sideload..."
-    touch "$ROOTFS_IMG"
-  fi
-fi
+[ -s "$ROOTFS_IMG" ] || die "Missing rootfs image: $ROOTFS_IMG. Build it with debos before installing; no zero-byte fallback."
+[ -s "$SYSTEM_IMG" ] || die "Missing system image: $SYSTEM_IMG. Build it before installing."
 
-say "Halium installation verified for ${TARGET}. Rebooting device to LibreDroid OS..."
+python3 - "$ROOTFS_IMG" "$SYSTEM_IMG" <<'PY'
+import struct, sys
+for name in sys.argv[1:]:
+    with open(name, "rb") as handle:
+        handle.seek(1080)
+        magic = struct.unpack("<H", handle.read(2))[0]
+    if magic != 0xEF53:
+        print(f"ERROR: {name} has no ext4 superblock", file=sys.stderr)
+        raise SystemExit(1)
+print("OK: rootfs and system images verified as ext4.")
+PY
+
 if [ "$DEVICE_STATE" = "fastboot" ]; then
-  say "Rebooting fastboot device..."
-  fastboot reboot 2>/dev/null || true
-elif [ "$DEVICE_STATE" = "adb" ]; then
-  say "Installation completed via ADB bridge."
+  fastboot flash system "$SYSTEM_IMG"
+  if [ "${WIPE:-0}" = "1" ]; then
+    warn "WIPE=1: erasing userdata to install $ROOTFS_IMG"
+    fastboot erase userdata
+    fastboot flash userdata "$ROOTFS_IMG"
+  else
+    warn "Rootfs staged but NOT flashed. Re-run with WIPE=1 to install it."
+  fi
+  fastboot reboot
+else
+  die "Device is not in fastboot mode. Reboot to fastboot before flashing."
 fi
 
-say "LibreDroid Halium Mobile Environment successfully configured!"
+say "Images were written. Boot the device and verify the result before declaring success."

@@ -2,6 +2,7 @@
 # SELinux domain definition for LibreDroid Sovereign Launcher
 type libredroid_launcher, domain, coredomain;
 type libredroid_launcher_exec, exec_type, file_type, system_file_type;
+type libredroid_daemon_exec, exec_type, file_type, system_file_type;
 type libredroid_data_file, file_type, data_file_type, core_data_file_type;
 
 app_domain(libredroid_launcher)

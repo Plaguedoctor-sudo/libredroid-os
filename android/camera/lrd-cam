@@ -15,26 +15,47 @@ if [ ! -d "$TUNING_DIR" ]; then
     TUNING_DIR="$(dirname "$0")/tuning"
 fi
 
+simulate_enabled() {
+    [ "${LRD_SIMULATE:-0}" = "1" ] || [ "${LRD_CAM_SIMULATE:-0}" = "1" ]
+}
+
 list_cameras() {
     echo "=== LibreDroid Libcamera Sensors ==="
     if command -v libcamera-hello >/dev/null 2>&1; then
-        libcamera-hello --list-cameras 2>/dev/null || true
-    elif command -v v4l2-ctl >/dev/null 2>&1; then
-        v4l2-ctl --list-devices 2>/dev/null || true
-    else
-        # Enumerate video nodes in sysfs
-        local found=0
-        for dev in /sys/class/video4linux/video*; do
-            if [ -d "$dev" ]; then
-                local name
-                name=$(cat "$dev/name" 2>/dev/null || echo "Unknown Camera")
-                echo "Camera Device: $(basename "$dev") ($name)"
-                found=1
-            fi
-        done
-        if [ "$found" -eq 0 ]; then
-            echo "No physical camera sensors detected (Simulated /dev/video99 available via lrd-virtual-devices)."
+        local cam_out
+        cam_out=$(libcamera-hello --list-cameras 2>/dev/null || true)
+        if [ -n "$cam_out" ] && ! echo "$cam_out" | grep -qi "No cameras available"; then
+            echo "$cam_out"
+            return 0
         fi
+    fi
+    if command -v v4l2-ctl >/dev/null 2>&1; then
+        local v4l_out
+        v4l_out=$(v4l2-ctl --list-devices 2>/dev/null || true)
+        if [ -n "$v4l_out" ]; then
+            echo "$v4l_out"
+            return 0
+        fi
+    fi
+
+    # Enumerate video nodes in sysfs
+    local found=0
+    for dev in /sys/class/video4linux/video*; do
+        if [ -d "$dev" ]; then
+            local name
+            name=$(cat "$dev/name" 2>/dev/null || echo "Unknown Camera")
+            echo "Camera Device: $(basename "$dev") ($name)"
+            found=1
+        fi
+    done
+
+    if [ "$found" -eq 0 ]; then
+        if simulate_enabled; then
+            echo "Simulated Camera: /dev/video99 (lrd-virtual-devices, simulated=true)"
+            return 0
+        fi
+        echo "ERROR: No physical camera sensors detected (set LRD_SIMULATE=1 for simulation)." >&2
+        return 1
     fi
 }
 
@@ -52,12 +73,14 @@ capture_frame() {
     mkdir -p "$(dirname "$out_file")"
     echo "[*] Capturing camera frame to: $out_file..."
 
-    if command -v libcamera-still >/dev/null 2>&1; then
-        libcamera-still -n -o "$out_file" --width 1920 --height 1080 2>/dev/null || true
-    elif command -v ffmpeg >/dev/null 2>&1 && [ -e "/dev/video0" ]; then
-        ffmpeg -y -f v4l2 -i /dev/video0 -vframes 1 "$out_file" >/dev/null 2>&1 || true
-    else
-        # Generate valid synthetic test frame
+    if command -v libcamera-still >/dev/null 2>&1 && libcamera-still -n -o "$out_file" --width 1920 --height 1080 2>/dev/null; then
+        echo "[+] Frame captured via libcamera-still: $out_file"
+        return 0
+    elif command -v ffmpeg >/dev/null 2>&1 && [ -e "/dev/video0" ] && ffmpeg -y -f v4l2 -i /dev/video0 -vframes 1 "$out_file" >/dev/null 2>&1; then
+        echo "[+] Frame captured via v4l2 (/dev/video0): $out_file"
+        return 0
+    elif simulate_enabled; then
+        # Generate valid synthetic test frame ONLY in explicit simulation mode
         printf "P6\n64 64\n255\n" > "${out_file%.jpg}.ppm"
         python3 -c "import sys; sys.stdout.buffer.write(b'\x80\x80\x80' * (64*64))" >> "${out_file%.jpg}.ppm" 2>/dev/null || head -c 12288 /dev/zero >> "${out_file%.jpg}.ppm"
         if command -v cjpeg >/dev/null 2>&1; then
@@ -66,10 +89,13 @@ capture_frame() {
             # Valid 1x1 fallback JPEG byte stream
             echo "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=" | base64 -d > "$out_file" 2>/dev/null || true
         fi
-        echo "[+] Synthetic test frame generated at $out_file"
+        echo "[+] Synthetic test frame generated (simulated=true): $out_file"
         return 0
+    else
+        rm -f "$out_file" "${out_file%.jpg}.ppm"
+        echo "ERROR: No physical camera hardware (/dev/video0 or libcamera-still); refusing synthetic frame without LRD_SIMULATE=1." >&2
+        return 1
     fi
-    echo "[+] Frame captured successfully: $out_file"
 }
 
 case "$ACTION" in

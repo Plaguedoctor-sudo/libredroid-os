@@ -102,7 +102,7 @@ cat <<EOF > "$TEST_DIR/store/lrd-verity_a.json"
   "layout": "luks2+verity-inside",
   "rootHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "buildId": "libredroid-2026.11.08",
-  "monotonicCounter": 100,
+  "rollbackIndex": 100,
   "dataBlocks": 1048576,
   "tier": 2
 }
@@ -112,7 +112,7 @@ export LRD_VERITY_META="$TEST_DIR/store/lrd-verity_a.json"
 
 "$VERITY_CHECK" --check
 v_out="$("$VERITY_CHECK" --status)"
-echo "$v_out" | jq -e '.verified == true and .monotonicCounter == 100' >/dev/null || fail "Verity check failed"
+echo "$v_out" | jq -e '.verified == true and .rollbackIndex == 100' >/dev/null || fail "Verity check failed"
 ok "DM-Verity signature and rootHash validated"
 
 # Test 9: Monotonic Anti-Rollback Protection
@@ -123,7 +123,7 @@ cat <<EOF > "$TEST_DIR/store/lrd-verity_downgrade.json"
   "layout": "luks2+verity-inside",
   "rootHash": "bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0",
   "buildId": "libredroid-2025.01.01",
-  "monotonicCounter": 50,
+  "rollbackIndex": 50,
   "dataBlocks": 1048576,
   "tier": 1
 }
@@ -146,7 +146,7 @@ cat <<EOF > "$TEST_DIR/store/updates/lrd-update_1.1.0.json"
   "buildId": "libredroid-1.1.0",
   "channel": "stable",
   "date": "2026-11-08T18:00:00Z",
-  "monotonicCounter": 105
+  "rollbackIndex": 105
 }
 EOF
 openssl dgst -sha256 -sign "$TEST_DIR/keys/verity.key" -out "$TEST_DIR/store/updates/lrd-update_1.1.0.json.sig" "$TEST_DIR/store/updates/lrd-update_1.1.0.json"
@@ -157,20 +157,23 @@ ok "lrd-update check validated signed update manifest"
 
 # Test 11: OTA Staging
 say "Test 11: OTA payload staging to inactive slot (slot b)"
-# Generate dummy rootfs & boot image with checksums
+# Generate signed dummy rootfs & boot image with checksums
 echo "dummy rootfs payload" > "$TEST_DIR/store/updates/lrd-rootfs_1.1.0.raw"
 (cd "$TEST_DIR/store/updates" && sha256sum lrd-rootfs_1.1.0.raw > lrd-rootfs_1.1.0.raw.sha256)
+openssl dgst -sha256 -sign "$TEST_DIR/keys/verity.key" -out "$TEST_DIR/store/updates/lrd-rootfs_1.1.0.raw.sig" "$TEST_DIR/store/updates/lrd-rootfs_1.1.0.raw"
 echo "dummy boot payload" > "$TEST_DIR/store/updates/lrd-boot_1.1.0.img"
 (cd "$TEST_DIR/store/updates" && sha256sum lrd-boot_1.1.0.img > lrd-boot_1.1.0.img.sha256)
+openssl dgst -sha256 -sign "$TEST_DIR/keys/verity.key" -out "$TEST_DIR/store/updates/lrd-boot_1.1.0.img.sig" "$TEST_DIR/store/updates/lrd-boot_1.1.0.img"
 
 cat <<EOF > "$TEST_DIR/store/updates/lrd-verity_b.json"
 {
   "layout": "luks2+verity-inside",
   "rootHash": "111122223333444455556666777788889999aaaabbbbccccddddeeeeffff0000",
   "buildId": "libredroid-1.1.0",
-  "monotonicCounter": 105
+  "rollbackIndex": 105
 }
 EOF
+openssl dgst -sha256 -sign "$TEST_DIR/keys/verity.key" -out "$TEST_DIR/store/updates/lrd-verity_b.json.sig" "$TEST_DIR/store/updates/lrd-verity_b.json"
 
 "$UPDATE_CLI" download
 "$UPDATE_CLI" stage

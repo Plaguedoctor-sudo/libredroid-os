@@ -1,0 +1,54 @@
+# Phase 0.1 manifest fix
+$ diff evidence/00/originals/release-manifest.json dist-release/release-manifest.json
+6c6
+<   "proprietary_vendor_blobs": 0,
+---
+>   "proprietary_vendor_blobs": "PRESENT — stock boot/vendor_boot carry vendor kernel modules and firmware blobs; see docs/GOVERNANCE.md and docs/STATUS.md. NOT itemized in this release.",
+11a12
+>       "status": "SUSPENDED — BLOCKED:stock-backup (dtbo + 3 vbmeta partitions missing); archive is NOT safe to flash",
+17a19
+>       "status": "BUILDABLE — on-metal boot pending; do not use as a daily driver",
+31c33,35
+<   "reproducible": true
+---
+>   "reproducible": true,
+>   "reproducibility_note": "Verified for pinned-container builds only (step 20); host toolchain builds differ. See evidence/20/.",
+>   "readiness": "PROTOTYPE — 58/100 PRODUCTION_TODO steps DONE; no on-metal boot log. See docs/STATUS.md and BARE_METAL_READINESS_PLAN.md."
+
+$ python3 -m json.tool dist-release/release-manifest.json
+{
+    "product": "LibreMobile OS",
+    "version": "1.0-RC",
+    "release_date": "2026-11-17",
+    "license": "GPL-3.0-or-later",
+    "proprietary_vendor_blobs": "PRESENT \u2014 stock boot/vendor_boot carry vendor kernel modules and firmware blobs; see docs/GOVERNANCE.md and docs/STATUS.md. NOT itemized in this release.",
+    "supported_devices": [
+        {
+            "codename": "vidofnir",
+            "model": "Volla Phone X23",
+            "tier": "T1",
+            "status": "SUSPENDED \u2014 BLOCKED:stock-backup (dtbo + 3 vbmeta partitions missing); archive is NOT safe to flash",
+            "archive": "libremobile-1.0-rc-vidofnir.tar.xz"
+        },
+        {
+            "codename": "OP5DA6L1",
+            "model": "OnePlus Pad Go",
+            "tier": "T2",
+            "status": "BUILDABLE \u2014 on-metal boot pending; do not use as a daily driver",
+            "archive": "libremobile-1.0-rc-OP5DA6L1.tar.xz"
+        }
+    ],
+    "rootfs_root_hash": "3efcf372373a12391aea33a2f2dbe9ab254eaa32231fe3c4140fe628622091c9",
+    "verity_algorithm": "sha256",
+    "tools": {
+        "gcc": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
+        "mke2fs": "mke2fs 1.47.0 (5-Feb-2023)",
+        "veritysetup": "veritysetup 2.6.1 flags: UDEV BLKID KEYRING KERNEL_CAPI ",
+        "xz": "xz (XZ Utils) 5.4.1",
+        "mmdebstrap": "1.4.3",
+        "python3": "Python 3.11.2"
+    },
+    "reproducible": true,
+    "reproducibility_note": "Verified for pinned-container builds only (step 20); host toolchain builds differ. See evidence/20/.",
+    "readiness": "PROTOTYPE \u2014 58/100 PRODUCTION_TODO steps DONE; no on-metal boot log. See docs/STATUS.md and BARE_METAL_READINESS_PLAN.md."
+}

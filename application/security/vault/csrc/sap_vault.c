@@ -199,6 +199,64 @@ static uint8_t g_attestation_key[32];
 static uint8_t g_attestation_pubkey[32];
 static bool g_vault_initialized = false;
 
+#define SAP_MAX_SEEN_NONCES 64
+static uint8_t g_seen_nonces[SAP_MAX_SEEN_NONCES][SAP_VAULT_NONCE_LEN];
+static size_t g_seen_nonce_count = 0;
+
+static void write_be16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+static void write_be32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+static uint16_t read_be16(const uint8_t *p) { return ((uint16_t)p[0] << 8) | p[1]; }
+static uint32_t read_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* Real TPM2_CC_PCR_Read (0x0000017E) over /dev/tpmrm0 */
+static int tpm2_raw_pcr_read(int fd, uint32_t pcr_index, uint8_t digest_out[32]) {
+    if (fd < 0 || pcr_index >= 24) return -1;
+    uint8_t cmd[20];
+    memset(cmd, 0, sizeof(cmd));
+    write_be16(cmd + 0, 0x8001);       /* TPM_ST_NO_SESSIONS */
+    write_be32(cmd + 2, 20);           /* size */
+    write_be32(cmd + 6, 0x0000017E);   /* TPM2_CC_PCR_Read */
+    write_be32(cmd + 10, 1);           /* TPML_PCR_SELECTION count = 1 */
+    write_be16(cmd + 14, 0x000B);      /* TPM_ALG_SHA256 */
+    cmd[16] = 3;                       /* sizeofSelect = 3 */
+    cmd[17 + (pcr_index / 8)] = (uint8_t)(1u << (pcr_index % 8));
+
+    if (write(fd, cmd, sizeof(cmd)) != (ssize_t)sizeof(cmd)) return -1;
+    uint8_t resp[256];
+    ssize_t n = read(fd, resp, sizeof(resp));
+    if (n < 10) return -1;
+    uint32_t rc = read_be32(resp + 6);
+    if (rc != 0) return -1;
+    /* Response layout: header(10) + pcrUpdateCounter(4) + TPML_PCR_SELECTION(4+6) + TPML_DIGEST(count:4 + size:2 + digest:32) */
+    if (n < 10 + 4 + 4 + 6 + 4 + 2 + 32) return -1;
+    uint16_t dsize = read_be16(resp + 10 + 4 + 10 + 4);
+    if (dsize != 32) return -1;
+    memcpy(digest_out, resp + 10 + 4 + 10 + 4 + 2, 32);
+    return 0;
+}
+
+/* Real TPM2_CC_GetRandom (0x0000017B) over /dev/tpmrm0 */
+static int tpm2_raw_get_random(int fd, uint8_t *out, uint16_t len) {
+    if (fd < 0 || !out || len == 0 || len > 64) return -1;
+    uint8_t cmd[12];
+    write_be16(cmd + 0, 0x8001);
+    write_be32(cmd + 2, 12);
+    write_be32(cmd + 6, 0x0000017B);   /* TPM2_CC_GetRandom */
+    write_be16(cmd + 10, len);
+    if (write(fd, cmd, sizeof(cmd)) != (ssize_t)sizeof(cmd)) return -1;
+    uint8_t resp[128];
+    ssize_t n = read(fd, resp, sizeof(resp));
+    if (n < 12 || read_be32(resp + 6) != 0) return -1;
+    uint16_t rlen = read_be16(resp + 10);
+    if (rlen > len || n < 12 + rlen) return -1;
+    memcpy(out, resp + 12, rlen);
+    return (rlen == len) ? 0 : -1;
+}
+
 void sap_vault_secure_wipe(void *v, size_t n) {
     if (!v) return;
     volatile uint8_t *p = (volatile uint8_t *)v;
@@ -242,26 +300,51 @@ int sap_vault_init(void) {
     if (g_vault_initialized) return SAP_VAULT_OK;
 
     memset(g_pcr_banks, 0, sizeof(g_pcr_banks));
+    g_seen_nonce_count = 0;
 
     /* Attempt to probe /dev/tpmrm0 (Linux TPM2 Resource Manager) */
-    g_tpm_fd = open("/dev/tpmrm0", O_RDWR);
-    if (g_tpm_fd < 0) {
+    const char *tpm_path = getenv("SAP_TPM_DEVICE");
+    if (!tpm_path || !*tpm_path) tpm_path = "/dev/tpmrm0";
+    g_tpm_fd = open(tpm_path, O_RDWR);
+    if (g_tpm_fd < 0 && strcmp(tpm_path, "/dev/tpmrm0") == 0) {
         g_tpm_fd = open("/dev/tpm0", O_RDWR);
     }
 
+    const char *req_tpm = getenv("SAP_VAULT_REQUIRE_TPM");
+    if (req_tpm && strcmp(req_tpm, "1") == 0 && g_tpm_fd < 0) {
+        return SAP_VAULT_ERR_TPM_COMM;
+    }
+
     if (g_tpm_fd >= 0) {
-        /* Hardware TPM is accessible */
+        /* Hardware TPM is accessible; verify live TPM2_PCR_Read works */
+        uint8_t hw_pcr[32];
+        if (tpm2_raw_pcr_read(g_tpm_fd, SAP_VAULT_PCR_SELECTION_7, hw_pcr) == 0) {
+            memcpy(g_pcr_banks[SAP_VAULT_PCR_SELECTION_7], hw_pcr, 32);
+        } else if (req_tpm && strcmp(req_tpm, "1") == 0) {
+            close(g_tpm_fd);
+            g_tpm_fd = -1;
+            return SAP_VAULT_ERR_TPM_COMM;
+        }
         g_backend = SAP_VAULT_BACKEND_HARDWARE_TPM2;
     } else {
-        /* Fall back gracefully to hardware-bound software enclave */
+        /* Software enclave mode (not hardware TPM attestation) */
         g_backend = SAP_VAULT_BACKEND_SW_ENCLAVE;
     }
 
     derive_software_enclave_keys();
+    if (g_tpm_fd >= 0) {
+        uint8_t hw_rand[32];
+        if (tpm2_raw_get_random(g_tpm_fd, hw_rand, 32) == 0) {
+            hmac_sha256(hw_rand, 32, g_master_sealing_seed, 32, g_master_sealing_seed);
+            sap_vault_secure_wipe(hw_rand, sizeof(hw_rand));
+        }
+    }
 
-    /* Pre-seed PCR 7 with verified boot baseline hash */
-    const char *baseline = "SOVEREIGN_DM_VERITY_ROOT_MERKLE_V1";
-    sha256_hash((const uint8_t *)baseline, strlen(baseline), g_pcr_banks[SAP_VAULT_PCR_SELECTION_7]);
+    if (g_backend != SAP_VAULT_BACKEND_HARDWARE_TPM2) {
+        /* Seed software enclave PCR7 with verified boot baseline hash */
+        const char *baseline = "SOVEREIGN_DM_VERITY_ROOT_MERKLE_V1";
+        sha256_hash((const uint8_t *)baseline, strlen(baseline), g_pcr_banks[SAP_VAULT_PCR_SELECTION_7]);
+    }
 
     g_vault_initialized = true;
     return SAP_VAULT_OK;
@@ -286,8 +369,17 @@ int sap_vault_extend_pcr(uint32_t pcr_index, const uint8_t digest[SAP_VAULT_DIGE
 
 int sap_vault_read_pcr(uint32_t pcr_index, uint8_t digest_out[SAP_VAULT_DIGEST_LEN]) {
     if (pcr_index >= 24 || !digest_out) return SAP_VAULT_ERR_INVALID_PARAM;
-    if (!g_vault_initialized) sap_vault_init();
+    if (!g_vault_initialized) {
+        int init_rc = sap_vault_init();
+        if (init_rc != SAP_VAULT_OK) return init_rc;
+    }
 
+    if (g_backend == SAP_VAULT_BACKEND_HARDWARE_TPM2 && g_tpm_fd >= 0) {
+        uint8_t hw_pcr[32];
+        if (tpm2_raw_pcr_read(g_tpm_fd, pcr_index, hw_pcr) == 0) {
+            memcpy(g_pcr_banks[pcr_index], hw_pcr, 32);
+        }
+    }
     memcpy(digest_out, g_pcr_banks[pcr_index], SAP_VAULT_DIGEST_LEN);
     return SAP_VAULT_OK;
 }
@@ -440,7 +532,10 @@ int sap_vault_quote(uint32_t pcr_index, const uint8_t nonce[SAP_VAULT_NONCE_LEN]
 
 int sap_vault_verify_quote(const sap_tpm_quote_t *quote, const uint8_t nonce[SAP_VAULT_NONCE_LEN], const uint8_t expected_pcr[SAP_VAULT_DIGEST_LEN]) {
     if (!quote || !nonce || !expected_pcr) return SAP_VAULT_ERR_INVALID_PARAM;
-    if (!g_vault_initialized) sap_vault_init();
+    if (!g_vault_initialized) {
+        int init_rc = sap_vault_init();
+        if (init_rc != SAP_VAULT_OK) return init_rc;
+    }
 
     /* Check nonce freshness */
     if (memcmp(quote->nonce, nonce, SAP_VAULT_NONCE_LEN) != 0) {
@@ -464,6 +559,16 @@ int sap_vault_verify_quote(const sap_tpm_quote_t *quote, const uint8_t nonce[SAP
 
     if (memcmp(computed_mac, quote->quote_mac, 32) != 0) {
         return SAP_VAULT_ERR_CRYPTO_FAIL;
+    }
+
+    /* Enforce single-use nonce replay rejection */
+    for (size_t i = 0; i < g_seen_nonce_count; i++) {
+        if (memcmp(g_seen_nonces[i], nonce, SAP_VAULT_NONCE_LEN) == 0) {
+            return SAP_VAULT_ERR_REPLAY;
+        }
+    }
+    if (g_seen_nonce_count < SAP_MAX_SEEN_NONCES) {
+        memcpy(g_seen_nonces[g_seen_nonce_count++], nonce, SAP_VAULT_NONCE_LEN);
     }
 
     return SAP_VAULT_OK;

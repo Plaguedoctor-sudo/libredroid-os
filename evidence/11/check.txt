@@ -1,0 +1,18 @@
+CC=/tmp/opencode/cross/usr/bin/aarch64-linux-gnu-gcc
+aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+--- packages ---
+f545dc75df4b24ddc9bcd41e650d08fb6dd26bfbc08604cde3be2e7a04c3b8ef  /tmp/opencode/debs/binutils-aarch64-linux-gnu_2.42-4ubuntu2.11_amd64.deb
+6aafe2a7820e497263d871519326dc3e5bcecc0583cc49852c05abda8c1d2e55  /tmp/opencode/debs/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb
+154d549389d13010bc0ef2e89c7870e22c4193afa69335f8e57c5fc891e75578  /tmp/opencode/debs/gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb
+2246058ef9d122c26c9ae9b2ab6843d2504806e68e45c7842dd30dda15e94723  /tmp/opencode/debs/gcc-13-aarch64-linux-gnu-base_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb
+76547cb8a4d7f057e23dcade45a17fc0f3d5c2fa0d3ff125bca56f7c4ecd7a07  /tmp/opencode/debs/libc6-arm64-cross_2.39-0ubuntu8cross1_all.deb
+04c6956de42669a53e620ad04a32475ea0bd4325808c227bf5ba52498f0d3f90  /tmp/opencode/debs/libc6-dev-arm64-cross_2.39-0ubuntu8cross1_all.deb
+eda9d79e18170fd46ee0ed62aa391f52bfe8c1a336d53162f2e1c0a675af548f  /tmp/opencode/debs/libgcc-13-dev-arm64-cross_13.3.0-6ubuntu2~24.04.1cross1_all.deb
+be13b35e1c56c4158817e668f442a363db6f4e13b2ffed1ef6cf91df9961e35d  /tmp/opencode/debs/libgcc-s1-arm64-cross.deb
+6a5a00b8ba8de66862e05493def87a5cbbb23b949601e45a5e3cbde56505cb6b  /tmp/opencode/debs/linux-libc-dev-arm64-cross_6.8.0-25.25cross1_all.deb
+--- test ELF ---
+/tmp/opencode/t: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=01d436d1ae85c5320b1875c5417378fad92e06a0, for GNU/Linux 3.7.0, not stripped

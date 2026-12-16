@@ -1,0 +1,45 @@
+starting
+--- failed ---
+  UNIT               LOAD   ACTIVE SUB    DESCRIPTION
+● lrd-cgroup.service loaded failed failed LibreDroid cgroup v2 Slice & Daemon Resource Limits
+● lrd-egress.service loaded failed failed LibreDroid Deny-By-Default Egress Firewall (nftables)
+
+LOAD   = Reflects whether the unit definition was properly loaded.
+ACTIVE = The high-level unit activation state, i.e. generalization of SUB.
+SUB    = The low-level unit activation state, values depend on unit type.
+2 loaded units listed.
+--- jobs ---
+JOB UNIT                                 TYPE  STATE
+1   graphical.target                     start waiting
+2   multi-user.target                    start waiting
+81  serial-getty@ttyGS0.service          start waiting
+79  getty.target                         start waiting
+82  dev-ttyGS0.device                    start running
+70  systemd-update-utmp-runlevel.service start waiting
+
+6 jobs listed.
+--- mounts ---
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+dev /dev tmpfs rw,relatime,mode=755 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,relatime,mode=755 0 0
+none /sys/kernel/config configfs rw,relatime 0 0
+/dev/sdc73 /userdata ext4 rw,noatime 0 0
+overlay / overlay rw,relatime,lowerdir=/lower,upperdir=/tmpmnt/persist/upper,workdir=/tmpmnt/persist/work 0 0
+devpts /dev/pts devpts rw,relatime,gid=5,mode=620,ptmxmode=000 0 0
+tmpfs /dev/shm tmpfs rw,relatime 0 0
+binder /dev/binderfs binder rw,relatime,max=1048576 0 0
+securityfs /sys/kernel/security securityfs rw,nosuid,nodev,noexec,relatime 0 0
+selinuxfs /sys/fs/selinux selinuxfs rw,nosuid,noexec,relatime 0 0
+tmpfs /run/lock tmpfs rw,nosuid,nodev,noexec,relatime,size=5120k 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0
+none /sys/fs/bpf bpf rw,nosuid,nodev,noexec,relatime,mode=700 0 0
+tracefs /sys/kernel/tracing tracefs rw,nosuid,nodev,noexec,relatime 0 0
+debugfs /sys/kernel/debug debugfs rw,nosuid,nodev,noexec,relatime 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev,relatime 0 0
+none /run/credentials/systemd-sysusers.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+fusectl /sys/fs/fuse/connections fusectl rw,nosuid,nodev,noexec,relatime 0 0
+none /run/credentials/systemd-sysctl.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup-dev.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0
+none /run/credentials/systemd-tmpfiles-setup.service ramfs ro,nosuid,nodev,noexec,relatime,mode=700 0 0

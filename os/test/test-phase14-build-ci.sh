@@ -11,9 +11,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 LRD_MAKE="$REPO_ROOT/os/build/lrd-make"
 QEMU_TEST="$REPO_ROOT/os/test/lrd-qemu-test"
-CI_WORKFLOW="$REPO_ROOT/os/ci/build-and-ci.yml"
+CI_WORKFLOW="$REPO_ROOT/.github/workflows/build-and-ci.yml"
 if [ ! -f "$CI_WORKFLOW" ]; then
-    CI_WORKFLOW="$REPO_ROOT/.github/workflows/build-and-ci.yml"
+    CI_WORKFLOW="$REPO_ROOT/os/ci/build-and-ci.yml"
 fi
 
 PASSED=0

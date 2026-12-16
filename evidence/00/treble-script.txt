@@ -1,0 +1,11 @@
+# Phase 0.12 Treble flasher payload gate
+$ grep -n "BLOCKED:payload\|build-treble-gsi.sh" installer/flash-treble-device.sh
+37:# build-treble-gsi.sh generates configuration/overlay files only; it does NOT
+38:# produce a flashable system.img. This flasher is therefore BLOCKED:payload
+40:echo -e "${YELLOW}${BOLD}READINESS: BLOCKED:payload — no Treble system.img is shipped in this tree.${NC}"
+41:echo -e "${YELLOW}os/arm/treble/build-treble-gsi.sh produces config only, not a flashable GSI.${NC}"
+146:    echo -e "${RED}No system image is shipped. build-treble-gsi.sh makes config only, not a GSI payload.${NC}"
+147:    echo -e "${RED}This path is BLOCKED:payload — supply a verified system.img explicitly.${NC}"
+
+$ ls os/arm/treble/output/ 2>&1
+ls: cannot access 'os/arm/treble/output/': No such file or directory

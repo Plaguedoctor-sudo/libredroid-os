@@ -1,0 +1,18 @@
+# Step 32 device gate — partial unblock (2026-12-16)
+
+A physical OP5DA6L1 is now attached and was rebooted into fastboot with the
+user's explicit authorization. Only read-only `fastboot getvar` queries were
+run. See `device-getvars.txt` for the full capture.
+
+Verdicts:
+- `unlocked: yes` — bootloader is already unlocked; no unlock/wipe was needed.
+- `current-slot: a`; `slot-successful:a: yes`, `slot-successful:b: no`.
+- `avb_custom_key:` is **empty** — our release key is NOT enrolled.
+- `secure: no`; `is-userspace: no` (fastboot, not fastbootd).
+- `version-bootloader: k6789v1_64_7c880aa_202610301254`.
+- `max-download-size: 0x4000000` (64 MiB) — matches the shipped boot/vendor_boot image size.
+- Battery level in Android was 43% (below the >=50% safety guard).
+
+Step 32 remains **OPEN / NOT DONE**. Enrolling `avb_custom_key` is a write to
+the device and was explicitly not authorized ("research only — no flashing").
+No images were flashed; no user data was touched.

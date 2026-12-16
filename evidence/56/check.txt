@@ -1,0 +1,13 @@
+# Step 56 check — SELinux decision & BoardConfig.mk path check
+UTC: 2026-12-16T12:48:18Z
+--- Check 1: no dangling os/arm/aosp-rom/sepolicy path in BoardConfig.mk ---
+BOARD_VENDOR_SEPOLICY_DIRS -> android/adaptation/aosp-rom/sepolicy
+total 20
+drwxrwxr-x 2 alpha alpha 4096 Nov 10 12:24 .
+drwxrwxr-x 8 alpha alpha 4096 Nov  7 09:04 ..
+-rw-r--r-- 1 alpha alpha  373 Nov 10 12:22 file_contexts
+-rw-r--r-- 1 alpha alpha  991 Dec 14 11:21 libredroid_launcher.te
+-rw-r--r-- 1 alpha alpha  262 Nov 10 12:24 netd_isolation.te
+--- Check 2: file_contexts types declared in sepolicy ---
+
+PASS: BoardConfig.mk points to real AOSP sepolicy directory; Debian/Halium rootfs uses AppArmor MAC.

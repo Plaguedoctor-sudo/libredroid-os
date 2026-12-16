@@ -1,0 +1,8 @@
+# Phase 0.6 UI simulation disclaimer
+$ grep -n "PrototypeDisclaimerBanner\|PROTOTYPE" src/App.tsx
+192:function PrototypeDisclaimerBanner() {
+202:        ⚠ PROTOTYPE — no bare-metal boot verified. Tap for details.
+229:      <PrototypeDisclaimerBanner />
+
+$ npm run build (exit 0 = TS compiles)
+PASS: tsc + vite build succeeded (see terminal log)

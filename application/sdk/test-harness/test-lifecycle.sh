@@ -73,7 +73,8 @@ check "Native Core IPC router passes RPC self-test & <2.5MB RSS" bash -c './ipc/
 echo "--> 8. Verifying Mobile Telephony & Audio Subsystem (Option D)"
 check "Native audio routing subsystem compiles" bash -c 'make -C services/audio/csrc >/dev/null 2>&1'
 check "Native telephony daemon & benchmark compile" bash -c 'make -C services/telephony/csrc >/dev/null 2>&1'
-check "Telephony benchmark passes (VoLTE, E911 bypass, SMS, Ducking, Mic-Kill)" bash -c './services/telephony/csrc/sap_telephony_bench >/dev/null 2>&1'
+check "Telephony benchmark fails closed without modem or LRD_SIMULATE=1" bash -c '! env -u LRD_SIMULATE -u LRD_TELEPHONY_SIMULATE ./services/telephony/csrc/sap_telephony_bench >/dev/null 2>&1'
+check "Telephony benchmark passes under LRD_SIMULATE=1 (VoLTE, E911 bypass, SMS, Ducking, Mic-Kill)" bash -c 'LRD_SIMULATE=1 ./services/telephony/csrc/sap_telephony_bench >/dev/null 2>&1'
 
 echo "--> 9. Verifying Zero-Root Application Sandboxing & SDK Runner (Option E)"
 check "Native sandbox engine compiles" bash -c 'make -C core/sandbox/csrc >/dev/null 2>&1'
@@ -83,7 +84,8 @@ check "sapp run launches hermetic application under Landlock + Seccomp" bash -c 
 
 echo "--> 10. Verifying Camera ISP Pipeline & Privacy Subsystem (Option F)"
 check "Native camera ISP & privacy library compiles" bash -c 'make -C services/camera/csrc >/dev/null 2>&1'
-check "Camera benchmark passes (1080p stream, hardware shutter veto, synthetic mode, torch)" bash -c './services/camera/csrc/sap_camera_bench >/dev/null 2>&1'
+check "Camera benchmark fails closed without /dev/video0 or LRD_SIMULATE=1" bash -c '! env -u LRD_SIMULATE ./services/camera/csrc/sap_camera_bench >/dev/null 2>&1'
+check "Camera benchmark passes under LRD_SIMULATE=1 (1080p stream, hardware shutter veto, synthetic mode, torch)" bash -c 'LRD_SIMULATE=1 ./services/camera/csrc/sap_camera_bench >/dev/null 2>&1'
 
 echo "--> 11. Verifying Cryptographic Packaging & Verifiable Toolchain (Option G)"
 check "Native packaging engine compiles" bash -c 'make -C packaging/csrc >/dev/null 2>&1'
@@ -115,10 +117,12 @@ check "Native Surveillance Defense & Anti-Predatory subsystem compiles" bash -c 
 check "Surveillance Defense benchmark passes (telemetry poison, dark pattern scanner)" bash -c './security/csrc/sap_security_bench >/dev/null 2>&1'
 
 check "Native Hardware Sensors & Fusion subsystem compiles" bash -c 'make -C services/sensors/csrc >/dev/null 2>&1'
-check "Hardware Sensors benchmark passes (IIO scan, pitch/roll fusion, foldable hinge, motion fuzzing)" bash -c './services/sensors/csrc/sap_sensors_bench >/dev/null 2>&1'
+check "Hardware Sensors benchmark fails closed without IIO or LRD_SIMULATE=1" bash -c '! env -u LRD_SIMULATE ./services/sensors/csrc/sap_sensors_bench >/dev/null 2>&1'
+check "Hardware Sensors benchmark passes under LRD_SIMULATE=1 (IIO scan, pitch/roll fusion, foldable hinge, motion fuzzing)" bash -c 'LRD_SIMULATE=1 ./services/sensors/csrc/sap_sensors_bench >/dev/null 2>&1'
 
 check "Native Hardware Power & Thermal subsystem compiles" bash -c 'make -C services/power/csrc >/dev/null 2>&1'
-check "Hardware Power benchmark passes (sysfs battery, thermal throttling, wake-lock suspend guard)" bash -c './services/power/csrc/sap_power_bench >/dev/null 2>&1'
+check "Hardware Power benchmark fails closed without power sysfs or LRD_SIMULATE=1" bash -c '! env -u LRD_SIMULATE ./services/power/csrc/sap_power_bench >/dev/null 2>&1'
+check "Hardware Power benchmark passes under LRD_SIMULATE=1 (sysfs battery, thermal throttling, wake-lock suspend guard)" bash -c 'LRD_SIMULATE=1 ./services/power/csrc/sap_power_bench >/dev/null 2>&1'
 
 check "Native Hardware fscrypt Storage subsystem compiles" bash -c 'make -C services/storage/csrc >/dev/null 2>&1'
 check "Storage benchmark passes (fscrypt per-app vault, authenticated encryption, isolation, tamper gate)" bash -c './services/storage/csrc/sap_storage_bench >/dev/null 2>&1'

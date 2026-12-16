@@ -44,8 +44,20 @@ import { drmWidevineEngine, WidevineDrmStatus } from '../../services/drmWidevine
 import { hardwareHalBridge, GLOBAL_CARRIER_PROFILES, HardwareHalState } from '../../services/hardwareHalBridge';
 import { 
   setSecurityPin, 
-  applyPlayIntegrityFix 
+  applyPlayIntegrityFix,
+  fetchAppPermissions,
+  setAppPermission,
+  fetchSystemSbom,
+  AppPermissionEntry,
+  PermissionDecision,
 } from '../../services/hardwareBridgeClient';
+import {
+  getUpdateStatus,
+  onUpdateStatus,
+  checkForUpdates,
+  triggerRollback,
+  UpdateStatus,
+} from '../../services/updateService';
 import { ReadinessPanel } from '../../platform/react/ReadinessPanel';
 import { openWizard } from '../../platform/react/SetupHost';
 
@@ -85,13 +97,46 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
     auditLogs
   } = useSecurity();
 
-  const [activeTab, setActiveTab] = useState<'persona' | 'hardened_security' | 'lock_screen' | 'device' | 'compatibility' | 'hardware_hal' | 'wallpaper' | 'account' | 'about' | 'bare_metal'>('persona');
+  const [activeTab, setActiveTab] = useState<'persona' | 'hardened_security' | 'lock_screen' | 'device' | 'compatibility' | 'hardware_hal' | 'wallpaper' | 'account' | 'about' | 'bare_metal' | 'updates' | 'permissions'>('persona');
   
   // Play Integrity & DRM live state
   const [integrityStatus, setIntegrityStatus] = useState<PlayIntegrityStatus>(() => playIntegrityEngine.getStatus());
   const [drmStatus, setDrmStatus] = useState<WidevineDrmStatus>(() => drmWidevineEngine.getStatus());
   const [isVerifyingIntegrity, setIsVerifyingIntegrity] = useState(false);
   const [integrityTestResult, setIntegrityTestResult] = useState<string | null>(null);
+
+  // OTA & A/B slot live state (Step 68)
+  const [otaStatus, setOtaStatus] = useState<UpdateStatus>(() => getUpdateStatus());
+  const [otaActionMsg, setOtaActionMsg] = useState<string | null>(null);
+
+  // Runtime Permissions & CycloneDX SBOM live state (Step 98)
+  const [appPerms, setAppPerms] = useState<AppPermissionEntry[]>([]);
+  const [permPrompts, setPermPrompts] = useState<any[]>([]);
+  const [sbomData, setSbomData] = useState<any | null>(null);
+  const [sbomFilter, setSbomFilter] = useState('');
+  const [permStatusMsg, setPermStatusMsg] = useState<string | null>(null);
+
+  const loadPermissionsAndSbom = async () => {
+    try {
+      const [pRes, sRes] = await Promise.all([
+        fetchAppPermissions().catch(() => null),
+        fetchSystemSbom().catch(() => null),
+      ]);
+      if (pRes?.apps) setAppPerms(pRes.apps);
+      if (pRes?.prompts) setPermPrompts(pRes.prompts);
+      if (sRes?.sbom) setSbomData(sRes.sbom);
+    } catch {}
+  };
+
+  useEffect(() => {
+    const unsub = onUpdateStatus(setOtaStatus);
+    if (activeTab === 'updates') {
+      checkForUpdates();
+    } else if (activeTab === 'permissions') {
+      loadPermissionsAndSbom();
+    }
+    return unsub;
+  }, [activeTab]);
 
   // Hardware HAL live state
   const [halState, setHalState] = useState<HardwareHalState>(() => hardwareHalBridge.getState());
@@ -121,9 +166,11 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
         {[
           { id: 'persona', label: 'Universal Persona', icon: Sparkles },
           { id: 'bare_metal', label: 'Bare Metal & Caps', icon: Terminal },
-          { id: 'compatibility', label: 'Play Integrity & DRM', icon: CheckCircle2 },
+          { id: 'compatibility', label: 'PIF Config & DRM Status', icon: CheckCircle2 },
           { id: 'hardware_hal', label: 'Hardware HAL & VoLTE', icon: Cpu },
           { id: 'hardened_security', label: 'Hardened Security', icon: ShieldCheck },
+          { id: 'permissions', label: 'Permissions & SBOM', icon: SlidersHorizontal },
+          { id: 'updates', label: 'Updates & A/B Slots', icon: Download },
           { id: 'lock_screen', label: 'Lock Screen & Display', icon: Lock },
           { id: 'device', label: 'Interface & Form Factor', icon: Layers },
           { id: 'wallpaper', label: 'Style & Wallpapers', icon: Palette },
@@ -627,13 +674,13 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
           </div>
         )}
 
-        {/* Compatibility: Google Play Integrity & Widevine DRM */}
+        {/* Compatibility: Configuration-Only PIF & Unimplemented DRM Status */}
         {activeTab === 'compatibility' && (
           <div className="space-y-6 max-w-xl">
             <div>
-              <h2 className="text-lg font-bold">Google Play Integrity & Widevine L1 DRM</h2>
+              <h2 className="text-lg font-bold">Compatibility Configuration (PIF &amp; DRM Status)</h2>
               <p className="text-xs text-neutral-400 mt-1">
-                Hardware attestation spoofer, certified device fingerprint rotation, and OEMCrypto DRM engine to pass banking apps and unlock 4K streaming.
+                Reference <code className="font-mono">pif.json</code> property template only. No Play Integrity attestation bypass or Widevine L1 hardware TEE is implemented.
               </p>
             </div>
 
@@ -641,85 +688,68 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
             <div className="p-5 bg-neutral-950 border border-neutral-800 rounded-3xl space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 size={18} className="text-emerald-400" />
-                  <span className="text-sm font-bold text-white">Play Integrity Attestation Verdict</span>
+                  <ShieldAlert size={18} className="text-amber-400" />
+                  <span className="text-sm font-bold text-white">Play Integrity Status (Unverified)</span>
                 </div>
                 <button
                   onClick={async () => {
                     setIsVerifyingIntegrity(true);
                     setIntegrityTestResult(null);
                     await applyPlayIntegrityFix();
-                    const res = await playIntegrityEngine.runDiagnostics();
                     setIntegrityStatus(playIntegrityEngine.getStatus());
                     setIsVerifyingIntegrity(false);
-                    setIntegrityTestResult(`Passed in ${res.durationMs}ms: Certified device fingerprint active in Waydroid.`);
+                    setIntegrityTestResult('Config staged only. integrity_verdict: UNKNOWN - no attestation performed.');
                   }}
                   disabled={isVerifyingIntegrity}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-xl shadow transition-all flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs rounded-xl shadow transition-all flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <RefreshCw size={12} className={isVerifyingIntegrity ? 'animate-spin' : ''} />
-                  <span>{isVerifyingIntegrity ? 'Verifying...' : 'Check Integrity'}</span>
+                  <span>{isVerifyingIntegrity ? 'Staging...' : 'Stage Config Only'}</span>
                 </button>
               </div>
 
               {integrityTestResult && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono">
-                  ✓ {integrityTestResult}
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono">
+                  {integrityTestResult}
                 </div>
               )}
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800">
                   <div className="text-neutral-400 text-[10px] uppercase font-bold">Basic Integrity</div>
-                  <div className="text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                    <Check size={14} /> PASS
-                  </div>
-                  <div className="text-[10px] text-neutral-500 mt-0.5">CTS Profile Validated</div>
+                  <div className="text-amber-400 font-bold mt-1">UNKNOWN</div>
+                  <div className="text-[10px] text-neutral-500 mt-0.5">No attestation call</div>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800">
                   <div className="text-neutral-400 text-[10px] uppercase font-bold">Device Integrity</div>
-                  <div className="text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                    <Check size={14} /> PASS
-                  </div>
-                  <div className="text-[10px] text-neutral-500 mt-0.5">Google Certified Device</div>
+                  <div className="text-amber-400 font-bold mt-1">UNKNOWN</div>
+                  <div className="text-[10px] text-neutral-500 mt-0.5">Props config only</div>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800 col-span-2 sm:col-span-1">
-                  <div className="text-neutral-400 text-[10px] uppercase font-bold">Strong Integrity</div>
-                  <div className="text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                    <Check size={14} /> PASS
-                  </div>
-                  <div className="text-[10px] text-neutral-500 mt-0.5">Hardware Keybox TEE</div>
+                  <div className="text-neutral-400 text-[10px] uppercase font-bold">Hardware Attestation</div>
+                  <div className="text-rose-400 font-bold mt-1">NOT IMPLEMENTED</div>
+                  <div className="text-[10px] text-neutral-500 mt-0.5">No spoofed keybox</div>
                 </div>
               </div>
 
-              {/* Banking Apps Cloaking Status */}
+              {/* Banking Apps Notice */}
               <div className="p-3.5 rounded-2xl bg-neutral-900/90 border border-neutral-800 flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-bold text-white">Banking Apps & Google Pay Cloaking</div>
+                  <div className="text-xs font-bold text-white">Banking Apps &amp; Boot State Transparency</div>
                   <div className="text-[11px] text-neutral-400 mt-0.5">
-                    Hides unlocked bootloader & root from Barclays, Revolut, Chase, Google Wallet.
+                    Bootloader and Verified Boot state are reported accurately; proprietary Play Integrity checks are not bypassed.
                   </div>
                 </div>
-                <button
-                  onClick={() => {
-                    playIntegrityEngine.toggleBankingBypass(!integrityStatus.bankingAppBypassActive);
-                    setIntegrityStatus(playIntegrityEngine.getStatus());
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    integrityStatus.bankingAppBypassActive
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-neutral-800 text-neutral-400'
-                  }`}
-                >
-                  {integrityStatus.bankingAppBypassActive ? 'Cloak Active' : 'Disabled'}
-                </button>
+                <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-neutral-800 text-neutral-400 shrink-0">
+                  Not Cloaked
+                </span>
               </div>
 
-              {/* Certified Fingerprint Profile Switcher */}
+              {/* Reference Fingerprint Profile Selector */}
               <div className="space-y-2 pt-1">
-                <div className="text-xs font-bold text-neutral-300">Certified Device Fingerprint Profile</div>
+                <div className="text-xs font-bold text-neutral-300">Reference pif.json Profile Template</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {CERTIFIED_FINGERPRINTS.map(profile => {
                     const isSelected = profile.id === integrityStatus.activeProfileId;
@@ -764,52 +794,33 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
                 className="w-full py-2.5 px-3 bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-white border border-neutral-800 rounded-2xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Download size={14} />
-                <span>Export pif.json for Magisk / KernelSU / PlayIntegrityNext</span>
+                <span>Export Reference pif.json Configuration</span>
               </button>
             </div>
 
-            {/* Widevine L1 Streaming DRM Card */}
+            {/* DRM Subsystem Honest Status Card */}
             <div className="p-5 bg-neutral-950 border border-neutral-800 rounded-3xl space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Film size={18} className="text-purple-400" />
-                  <span className="text-sm font-bold text-white">Widevine Modular DRM Subsystem</span>
+                  <Film size={18} className="text-neutral-400" />
+                  <span className="text-sm font-bold text-white">DRM Subsystem Status</span>
                 </div>
-                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                  {drmStatus.securityLevel} Hardware TEE
+                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  Widevine L1 NOT IMPLEMENTED
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800">
-                  <div className="text-neutral-400 text-[10px] uppercase font-bold">Max Resolution</div>
-                  <div className="text-white font-bold mt-1 text-xs">4K UHD (2160p)</div>
-                  <div className="text-[10px] text-emerald-400 mt-0.5">Dolby Vision / HDR10+</div>
+                  <div className="text-neutral-400 text-[10px] uppercase font-bold">Software Decode Floor</div>
+                  <div className="text-white font-bold mt-1 text-xs">L3 / Unverified</div>
+                  <div className="text-[10px] text-neutral-400 mt-0.5">No proprietary OEMCrypto TEE</div>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800">
-                  <div className="text-neutral-400 text-[10px] uppercase font-bold">HDCP Protection</div>
-                  <div className="text-white font-bold mt-1 text-xs">{drmStatus.hdcpLevel}</div>
-                  <div className="text-[10px] text-emerald-400 mt-0.5">OEMCrypto HAL Bridge v16</div>
-                </div>
-              </div>
-
-              {/* Streaming Compatibility Matrix */}
-              <div className="space-y-1.5 pt-1">
-                <div className="text-xs font-bold text-neutral-300">Verified Streaming Platforms</div>
-                <div className="space-y-1.5">
-                  {drmStatus.streamingServicesStatus.map(s => (
-                    <div key={s.service} className="p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-semibold text-white">{s.service}</span>
-                        <div className="text-[10px] text-neutral-400">{s.audioCodecs}</div>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-emerald-400 font-bold">{s.maxResolution}</span>
-                        <div className="text-[9px] text-neutral-400 font-mono">HDR Verified</div>
-                      </div>
-                    </div>
-                  ))}
+                  <div className="text-neutral-400 text-[10px] uppercase font-bold">Open Media Path</div>
+                  <div className="text-white font-bold mt-1 text-xs">Standard Video Decode</div>
+                  <div className="text-[10px] text-neutral-400 mt-0.5">No HDCP 2.3 keybox provisioned</div>
                 </div>
               </div>
             </div>
@@ -1083,6 +1094,115 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
           </div>
         )}
 
+        {activeTab === 'updates' && (
+          <div className="space-y-6 max-w-2xl">
+            <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
+              <div>
+                <h2 className="text-lg font-bold text-white">System Updates & A/B Slots</h2>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Live OTA status from lrd-update, bootloader_control (lrd-bootcount), and signed dm-verity metadata.
+                </p>
+              </div>
+              <button
+                onClick={async () => {
+                  setOtaActionMsg(null);
+                  await checkForUpdates();
+                }}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5"
+              >
+                <RefreshCw size={13} className={otaStatus.phase === 'checking' ? 'animate-spin' : ''} />
+                <span>Check Updates</span>
+              </button>
+            </div>
+
+            {otaStatus.errorMessage && (
+              <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-mono">
+                Error: {otaStatus.errorMessage}
+              </div>
+            )}
+            {otaActionMsg && (
+              <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono">
+                {otaActionMsg}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] uppercase text-neutral-400 font-bold">Current Version</div>
+                <div className="text-sm font-bold text-white mt-1 font-mono">{otaStatus.currentVersion}</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] uppercase text-neutral-400 font-bold">Active Slot</div>
+                <div className="text-sm font-bold text-emerald-400 mt-1 font-mono">
+                  {otaStatus.slotSuffix || (otaStatus.currentSlot ? `_${otaStatus.currentSlot}` : 'unknown')}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] uppercase text-neutral-400 font-bold">Rollback Index</div>
+                <div className="text-sm font-bold text-cyan-300 mt-1 font-mono">
+                  {otaStatus.rollbackIndex ?? '—'}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800">
+                <div className="text-[10px] uppercase text-neutral-400 font-bold">Signature Status</div>
+                <div className={`text-sm font-bold mt-1 font-mono ${
+                  otaStatus.signatureStatus === 'verified' ? 'text-emerald-400'
+                  : otaStatus.signatureStatus === 'invalid' ? 'text-rose-400' : 'text-amber-400'
+                }`}>
+                  {otaStatus.signatureStatus ?? 'unchecked'}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2 text-xs">
+              <div className="flex justify-between py-1 border-b border-neutral-800">
+                <span className="text-neutral-400">Staged Inactive Slot ({otaStatus.otherSlot || 'b'})</span>
+                <span className="font-mono text-neutral-200">{otaStatus.stagedVersion || 'none'} {otaStatus.pending ? '(pending boot)' : ''}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-neutral-800">
+                <span className="text-neutral-400">Anti-Rollback Enforcement</span>
+                <span className="font-mono text-neutral-200">{otaStatus.rollbackEnforcement || 'unknown'}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-neutral-800">
+                <span className="text-neutral-400">dm-verity Metadata</span>
+                <span className="font-mono text-neutral-200">
+                  {otaStatus.verityVerified ? `verified (tier ${otaStatus.verityTier ?? '?'})` : 'unverified / disabled'}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-neutral-400">Root Hash</span>
+                <span className="font-mono text-neutral-400 truncate max-w-xs">{otaStatus.rootHash || '—'}</span>
+              </div>
+            </div>
+
+            {otaStatus.bootcount && (
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2 text-xs">
+                <div className="font-bold text-neutral-300">Bootloader Control ({otaStatus.bootcount.backend || 'misc'})</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {otaStatus.bootcount.slots_info.map((s) => (
+                    <div key={s.slot} className="p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 flex justify-between font-mono">
+                      <span>slot _{s.slot}</span>
+                      <span className="text-neutral-300">success={s.success} tries={s.tries}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={async () => {
+                  const res = await triggerRollback();
+                  setOtaActionMsg(res.ok ? 'Armed inactive slot for rollback.' : `Rollback failed: ${res.error}`);
+                }}
+                className="px-4 py-2 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-300 text-xs font-semibold rounded-xl"
+              >
+                Arm Rollback to Inactive Slot
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'bare_metal' && (
           <div className="space-y-6 max-w-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
@@ -1124,16 +1244,16 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
                 <span className="text-neutral-200">Waydroid LXC Container (AOSP 13/15) + microG</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-neutral-800">
-                <span className="text-neutral-400">Kernel Specification</span>
-                <span className="text-neutral-200 font-mono">Linux 6.6.21-libredroid-gki (Ashmem/Binder IPC)</span>
+                <span className="text-neutral-400">Kernel Architecture</span>
+                <span className="text-neutral-200 font-mono">Linux 6.12 (x86_64) / Device BSP (ARM64)</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-neutral-800">
                 <span className="text-neutral-400">Package Compatibility</span>
-                <span className="text-emerald-300 font-mono">Standard Android .APK & WebAssembly</span>
+                <span className="text-emerald-300 font-mono">Debian Bookworm Userspace + Waydroid</span>
               </div>
               <div className="flex justify-between items-center py-1">
-                <span className="text-neutral-400">Monopoly Independence</span>
-                <span className="text-emerald-400 font-bold">100% De-Googled & Open Source</span>
+                <span className="text-neutral-400">Software Transparency</span>
+                <span className="text-amber-300 font-semibold">FOSS Userspace (Vendor Blobs on Boot/Vendor)</span>
               </div>
             </div>
 
@@ -1146,8 +1266,8 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
                 >
                   <Layers size={16} className="text-purple-400 shrink-0" />
                   <div>
-                    <div className="font-semibold text-white">Multi-OS Matrix</div>
-                    <div className="text-[10px] text-neutral-400">seL4 & Qubes Domains</div>
+                    <div className="font-semibold text-white">Domain Matrix</div>
+                    <div className="text-[10px] text-neutral-400">Linux netns &amp; cgroups Domains</div>
                   </div>
                 </button>
                 <button
@@ -1190,6 +1310,133 @@ export const SettingsApp: React.FC<Props> = ({ intent, params, paramSeq }) => {
               <HardDrive size={16} />
               <span>Launch Hardware System Installer Wizard</span>
             </button>
+          </div>
+        )}
+
+        {/* Runtime App Permissions & SBOM Viewer (Step 98) */}
+        {activeTab === 'permissions' && (
+          <div className="space-y-6 max-w-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold">Runtime App Permissions &amp; SBOM</h2>
+                <p className="text-xs text-neutral-400 mt-1">
+                  Per-app fail-closed sensor gating (camera, microphone, location) and CycloneDX Bill of Materials from step 16.
+                </p>
+              </div>
+              <button
+                onClick={loadPermissionsAndSbom}
+                className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <RefreshCw size={12} />
+                Refresh
+              </button>
+            </div>
+
+            {permStatusMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono">
+                {permStatusMsg}
+              </div>
+            )}
+
+            {/* Per-app Runtime Permissions */}
+            <div className="p-4 bg-neutral-950 border border-neutral-800 rounded-3xl space-y-3">
+              <div className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                Per-App Capability &amp; Sensor Toggles
+              </div>
+              {appPerms.length === 0 ? (
+                <div className="text-xs text-neutral-500 py-3">
+                  No registered bridge apps currently active. Registered apps fail closed on camera, mic, and location until explicitly granted.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {appPerms.map((entry) => (
+                    <div key={entry.appId} className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-mono font-bold text-white">{entry.appId}</span>
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full ${entry.registered ? 'bg-emerald-900/50 text-emerald-300' : 'bg-neutral-800 text-neutral-400'}`}>
+                          {entry.registered ? 'Token Active' : 'Persisted Policy'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {(['camera', 'microphone', 'location', 'contacts', 'calendar', 'storage'] as const).map((perm) => {
+                          const state: PermissionDecision = entry.permissions?.[perm] || 'prompt';
+                          const nextState: PermissionDecision = state === 'granted' ? 'denied' : 'granted';
+                          return (
+                            <button
+                              key={perm}
+                              onClick={async () => {
+                                await setAppPermission(entry.appId, perm, nextState);
+                                setPermStatusMsg(`Set ${entry.appId} [${perm}] -> ${nextState}`);
+                                loadPermissionsAndSbom();
+                              }}
+                              className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors ${
+                                state === 'granted'
+                                  ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                                  : state === 'denied'
+                                  ? 'bg-rose-950/60 border-rose-700/60 text-rose-300'
+                                  : 'bg-amber-950/40 border-amber-700/50 text-amber-300'
+                              }`}
+                            >
+                              <span className="capitalize">{perm}</span>
+                              <span className="uppercase text-[9px] font-bold">{state}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {permPrompts.length > 0 && (
+                <div className="pt-2 border-t border-neutral-800 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-amber-300">Recent Blocked / Prompted Requests</div>
+                  {permPrompts.slice(0, 5).map((pr, idx) => (
+                    <div key={idx} className="text-[10px] font-mono text-neutral-400 flex justify-between">
+                      <span>{pr.appId} requested {pr.permission}</span>
+                      <span className="text-amber-400">{pr.state}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* CycloneDX SBOM Viewer */}
+            <div className="p-4 bg-neutral-950 border border-neutral-800 rounded-3xl space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                    Software Bill of Materials ({sbomData?.bomFormat || 'CycloneDX'} {sbomData?.specVersion || '1.5'})
+                  </div>
+                  <div className="text-[11px] text-neutral-500 mt-0.5">
+                    {sbomData?.summary
+                      ? `${sbomData.summary.debianArm64Packages} Debian arm64 base packages · ${sbomData.summary.npmPackages} npm packages · ${sbomData.summary.totalComponents} total`
+                      : 'SBOM unavailable'}
+                  </div>
+                </div>
+                <input
+                  value={sbomFilter}
+                  onChange={e => setSbomFilter(e.target.value)}
+                  placeholder="Filter packages…"
+                  className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white w-44"
+                />
+              </div>
+
+              <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
+                {(sbomData?.components || [])
+                  .filter((c: any) =>
+                    !sbomFilter.trim() ||
+                    String(c.name).toLowerCase().includes(sbomFilter.toLowerCase()) ||
+                    String(c.purl || '').toLowerCase().includes(sbomFilter.toLowerCase())
+                  )
+                  .map((c: any) => (
+                    <div key={c['bom-ref'] || c.name} className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-neutral-900/80 text-xs">
+                      <span className="font-mono text-white truncate">{c.name}</span>
+                      <span className="font-mono text-neutral-400 text-[11px] ml-2 shrink-0">{c.version}</span>
+                    </div>
+                  ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

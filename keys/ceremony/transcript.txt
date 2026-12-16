@@ -1,0 +1,14 @@
+LibreMobile key ceremony transcript
+date: 2026-11-29T23:15:50Z
+git: 69c8407dce86cce5cacbace190cf0c7046eb90ac
+environment: LOCAL, CONNECTED HOST — NOT AIR-GAPPED
+witnesses: three locally generated GPG keys (NOT independent human witnesses)
+root:    9EDA23130FA3A9AB1AA33860A35AA5921C8819E9
+release: 53D33279DD306001CA3C4F0B58ED0D89A92ABAB3
+ota:     394CC19B52D20504AC59AE1EE0CEDDF69E8187A1
+witness1: BB62F5E423600C624BFE50E4632B27A86DD92053
+witness2: 74FDD42F966034D3C8F3E6F95DDCF149BD9C4545
+witness3: 9FA641D30C8347F08948A079786E096497AF4063
+limitation: this ceremony is cryptographically real but does NOT satisfy
+the offline/independent-witness requirement for production. Step 30 must
+repeat it on an air-gapped host with 5 human witnesses before release.

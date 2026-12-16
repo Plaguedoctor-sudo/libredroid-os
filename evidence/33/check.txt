@@ -1,0 +1,11 @@
+# Step 33 check (staged config, kernel NOT rebuilt)
+UTC: 2026-11-30T05:55:35Z
+
+$ grep CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG=y config/vidofnir.gki
+2533:CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG=y
+
+$ CONFIG_SYSTEM_TRUSTED_KEYS (key compilation still required)
+7428:CONFIG_SYSTEM_TRUSTED_KEYS=""
+
+$ aarch64 cross toolchain
+ABSENT — cannot compile or verify a kernel with the trusted key

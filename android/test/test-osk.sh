@@ -48,6 +48,16 @@ test_layouts() {
 }
 assert_ok "Mobile keyboard layouts (QWERTY, QWERTZ, AZERTY, Numeric, Emoji)" test_layouts
 
+# Fail-closed check without Wayland compositor or LRD_SIMULATE=1
+test_osk_fail_closed() {
+    local rc=0
+    env -u LRD_SIMULATE -u WAYLAND_DISPLAY "$OSK_CTL" show >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+}
+assert_ok "Fail-closed refusal when no Wayland OSK backend or LRD_SIMULATE=1" test_osk_fail_closed
+
+export LRD_SIMULATE=1
+
 # Test Layer-Shell OSK Lifecycle (Show, Exclusive Zone 320px, Hide)
 test_osk_lifecycle() {
     # 1. Show OSK

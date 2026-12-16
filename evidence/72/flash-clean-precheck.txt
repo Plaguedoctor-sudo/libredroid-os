@@ -1,0 +1,4 @@
+# Clean reflash 2026-12-16T05:46:47Z
+$ fastboot reboot-bootloader completed; getvars consistent
+unlocked: yes
+current-slot: a

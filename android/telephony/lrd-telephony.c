@@ -44,15 +44,17 @@ static void send_and_print(const char *cmd) {
         exit(1);
     }
 
-    if (write(fd, cmd, strlen(cmd)) < 0 || write(fd, "\n", 1) < 0) {
+    char packet[2100];
+    int plen = snprintf(packet, sizeof(packet), "%s\n", cmd);
+    if (plen < 0 || (size_t)plen >= sizeof(packet) || write(fd, packet, (size_t)plen) != plen) {
         perror("write");
         close(fd);
         exit(1);
     }
 
     char buf[4096];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    if (n > 0) {
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof(buf) - 1)) > 0) {
         buf[n] = '\0';
         printf("%s", buf);
     }

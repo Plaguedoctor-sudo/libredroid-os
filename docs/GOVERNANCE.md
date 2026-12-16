@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # LibreMobile OS — Governance, Licensing & Support Policy
 
 **Specification:** LibreDroid System Design v0.1 §16  
@@ -5,12 +6,12 @@
 
 ---
 
-## 1. Principles of Software Sovereignty
+## 1. Software Sovereignty & Proprietary Blob Disclosure
 
-1. **Zero Proprietary Vendor Blobs in Distributed Images:**
-   - Official LibreMobile OS release images (`boot`, `vendor_boot`, `rootfs`) are 100% Free Software under the GNU General Public License.
-   - Any proprietary vendor HALs or firmware must remain on the device's stock `vendor` partition and are dynamically enumerated at runtime via Android VINTF and libhybris.
-   - LibreMobile binaries will never redistribute proprietary vendor firmware blobs.
+1. **Blob Disclosure (No False "Zero Proprietary Blobs" Claim):**
+   - Official LibreDroid / LibreMobile OS userspace scripts and applications are Free Software under GPL-3.0-or-later, built from pinned Debian Bookworm ARM64 base packages and source trees.
+   - However, target smartphone/tablet `boot`, `vendor_boot`, and stock `vendor` images **are NOT zero proprietary blobs**: they carry vendor kernel modules (`.ko`) and stock SoC/radio/GPU firmware blobs extracted or preserved from device stock partitions where mainline FOSS drivers do not yet exist.
+   - Any non-free firmware present on target media must remain clearly inventoried and disclosed; claims of zero proprietary blobs in distributed device images are invalid until hardware runs a completely blob-free mainline kernel and firmware stack.
 
 2. **Source Code Availability & Reproducibility:**
    - All kernel and Halium modifications are tracked and published under GPL-2.

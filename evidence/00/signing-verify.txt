@@ -1,0 +1,31 @@
+# Phase 0.1/0.2 signing verification
+$ bash scripts/sign-release.sh verify dist-release
+OK release-manifest.json
+OK SHA256SUMS.txt
+OK verity-table.json
+OK build-manifest.json
+OK libremobile-1.0-rc-OP5DA6L1.tar.xz
+OK libremobile-1.0-rc-vidofnir.tar.xz
+OK boot-OP5DA6L1-libremobile.img
+OK boot-vidofnir-libremobile.img
+OK libremobile-arm64-generic.img
+OK libremobile-arm64-generic.verity.img
+OK vbmeta-OP5DA6L1.img
+OK vbmeta-vidofnir.img
+OK vendor_boot-OP5DA6L1-libremobile.img
+OK vendor_boot-vidofnir-libremobile.img
+$ gpg --verify dist-release/flash-libremobile.sh.sig dist-release/flash-libremobile.sh
+gpg: Signature made Wed 16 Dec 2026 12:29:35 AM -04
+gpg:                using EDDSA key 53D33279DD306001CA3C4F0B58ED0D89A92ABAB3
+gpg: Good signature from "LibreMobile Release <release@libremobile.invalid>" [ultimate]
+$ sha256sum -c dist-release/SHA256SUMS.txt
+libremobile-1.0-rc-OP5DA6L1.tar.xz: OK
+libremobile-1.0-rc-vidofnir.tar.xz: OK
+boot-OP5DA6L1-libremobile.img: OK
+boot-vidofnir-libremobile.img: OK
+libremobile-arm64-generic.img: OK
+libremobile-arm64-generic.verity.img: OK
+vbmeta-OP5DA6L1.img: OK
+vbmeta-vidofnir.img: OK
+vendor_boot-OP5DA6L1-libremobile.img: OK
+vendor_boot-vidofnir-libremobile.img: OK

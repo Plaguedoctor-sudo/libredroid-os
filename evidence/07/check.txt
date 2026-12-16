@@ -1,0 +1,7 @@
+Device: OP5DA6L1 -> APPROVED (T2)
+Device: vidofnir -> APPROVED (T1)
+--- on-metal claims ---
+docs/INSTALL.md:173:No device in this repository has been booted on metal as part of these tests.
+--- tier consistency ---
+11:      "tier": "T1",
+17:      "tier": "T2",

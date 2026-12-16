@@ -1,0 +1,76 @@
+# Step 62 check — unified rollbackIndex field across verity, crypt, update, and tests
+UTC: 2026-12-16T12:48:25Z
+--- Check 1: grep -rn monotonicCounter os/ scripts/ tests/ == 0 ---
+matches: 0
+--- Check 2: rollbackIndex used consistently ---
+/home/alpha/fkgugal/os/verity/lrd-verity:112:      imageBytes:$total, rootfsSha256:$sha, rollbackIndex:$ri,
+/home/alpha/fkgugal/os/verity/lrd-verity:215:    echo "rollback idx:  $(jq -r .rollbackIndex "$meta")"
+/home/alpha/fkgugal/os/verity/lrd-verity:227:  want="$(jq -r .rollbackIndex "$meta")"
+/home/alpha/fkgugal/os/verity/lrd-verity-check:76:new_counter="$(jq -r '.rollbackIndex // 0' "$meta" 2>/dev/null || echo 0)"
+/home/alpha/fkgugal/os/verity/lrd-verity-check:79:# Anti-Rollback Check using immutable AVB/cmdline/RPMB floor + unified rollbackIndex
+/home/alpha/fkgugal/os/verity/lrd-verity-check:118:  echo "lrd-verity-check: REJECTED! Rollback attack detected: rollbackIndex $new_counter < floor $effective_floor" >&2
+/home/alpha/fkgugal/os/verity/lrd-verity-check:130:   '{"verified":true, "slot":$slot, "rootHash":$rh, "tier":($tier|tonumber), "buildId":$build, "rollbackIndex":($counter|tonumber), "at":$at}')"
+/home/alpha/fkgugal/os/crypt/lrd-crypt:116:      imageBytes:$total,rollbackIndex:$ri,keyId:$keyid,algorithm:"sha256",format:2}' \
+/home/alpha/fkgugal/os/update/lrd-update:281:  # Verify manifest rollbackIndex before staging
+/home/alpha/fkgugal/os/update/lrd-update:283:  manifest_ri="$(jq -r '.rollbackIndex // 0' "$manifest" 2>/dev/null || echo 0)"
+/home/alpha/fkgugal/os/update/lrd-update:288:      die "ANTI-ROLLBACK REJECT: manifest rollbackIndex ($manifest_ri) < active counter ($cur_counter)"
+/home/alpha/fkgugal/os/update/lrd-update:301:    new_counter="$(jq -r '.rollbackIndex // 0' "$vmeta_src" 2>/dev/null || echo 0)"
+/home/alpha/fkgugal/os/update/lrd-update:305:        die "ANTI-ROLLBACK REJECT: verity rollbackIndex ($new_counter) < active counter ($cur_counter)"
+/home/alpha/fkgugal/os/security/rollback/lrd-rollback:100:  echo "metadata index:  $(jq -r '.rollbackIndex // "absent"' "$META" 2>/dev/null || echo absent)"
+/home/alpha/fkgugal/os/security/rollback/lrd-rollback:112:  meta_idx="$(jq -r '.rollbackIndex // 0' "$META" 2>/dev/null || echo 0)"
+/home/alpha/fkgugal/os/security/rollback/lrd-rollback:165:  idx="${2:-$(jq -r '.rollbackIndex // 0' "$META" 2>/dev/null || echo 0)}"
+/home/alpha/fkgugal/os/security/rollback/lrd-rollback:179:  idx="$(jq -r '.rollbackIndex // 1' "$META" 2>/dev/null || echo 1)"
+/home/alpha/fkgugal/os/security/rollback/lrd-rollback:190:      say "slot $s metadata: signed, index $(jq -r .rollbackIndex "$m" 2>/dev/null || echo 0)"
+--- Check 3: Phase 15 OTA & anti-rollback suite ---
+[1;36m::[0m Phase 15 Test Suite: A/B Dual-Slot OTA & Cryptographic Rollback Protection
+[1;36m::[0m Test 1: Verify lrd-bootcount binary sanity
+[1;32m✓[0m lrd-bootcount binary functional and reporting slots
+[1;36m::[0m Test 2: Verify lrd-bootcount --json schema
+[1;32m✓[0m JSON schema conforms to lrdd requirements
+[1;36m::[0m Test 3: Arm inactive slot (slot b) with 3 tries
+armed slot b: tries=3 success=0 — bootloader will fall back after 3 failed boots
+[1;32m✓[0m Slot b successfully armed with tries=3 success=0
+[1;36m::[0m Test 4: Decrement countdown from 3 to 1
+slot b: decremented tries=2 success=0
+slot b: decremented tries=1 success=0
+[1;32m✓[0m Slot b countdown decrements cleanly without premature trigger
+[1;36m::[0m Test 5: Exhaust retries on slot b -> automatic fallback to slot a
+slot b exhausted retry count! Rolling back to slot a
+[1;32m✓[0m Boot retry exhaustion triggered automatic rollback mechanism
+[1;36m::[0m Test 6: Mark success on slot a
+slot a marked successful — countdown cancelled
+[1;32m✓[0m Slot a marked successful, countdown locked
+[1;36m::[0m Test 7: Verify lrd-slot commands (show, other, json)
+[1;32m✓[0m lrd-slot helper functions operate correctly
+[1;36m::[0m Test 8: Verify DM-Verity root hash verification
+[1;32m✓[0m DM-Verity signature and rootHash validated
+[1;36m::[0m Test 9: Monotonic anti-rollback protection against downgrade
+[1;32m✓[0m Anti-rollback prevented downgrade attack (50 < 100)
+[1;36m::[0m Test 10: OTA manifest check
+[1;32m✓[0m lrd-update check validated signed update manifest
+[1;36m::[0m Test 11: OTA payload staging to inactive slot (slot b)
+[1;36m::[0m verifying OTA manifest and payload signatures + checksums
+[1;36m::[0m RSA signature OK: manifest lrd-update_1.1.0.json
+[1;36m::[0m RSA signature OK: rootfs lrd-rootfs_1.1.0.raw
+[1;36m::[0m RSA signature OK: boot lrd-boot_1.1.0.img
+lrd-rootfs_1.1.0.raw: OK
+lrd-boot_1.1.0.img: OK
+[1;36m::[0m downloaded and signature verified: 1.1.0
+[1;36m::[0m verifying signatures before staging 1.1.0 to inactive slot b (active: a)
+[1;36m::[0m RSA signature OK: manifest lrd-update_1.1.0.json
+[1;36m::[0m RSA signature OK: rootfs lrd-rootfs_1.1.0.raw
+[1;36m::[0m RSA signature OK: boot lrd-boot_1.1.0.img
+lrd-rootfs_1.1.0.raw: OK
+lrd-boot_1.1.0.img: OK
+[1;36m::[0m RSA signature OK: verity metadata lrd-verity_b.json
+[1;36m::[0m update 1.1.0 verified and staged atomically into slot b. Run 'lrd-update apply' to arm and reboot.
+[1;32m✓[0m Payload staged to inactive slot b without altering active slot a
+[1;36m::[0m Test 12: OTA arming and status reporting
+[1;36m::[0m arming inactive slot b with 3 boot attempts
+armed slot b: tries=3 success=0 — bootloader will fall back after 3 failed boots
+[1;36m::[0m slot b successfully armed.
+[1;36m::[0m (LRD_NO_REBOOT=1: skipping automatic reboot)
+[1;32m✓[0m OTA update successfully armed with watchdog for inactive slot b
+[1;36m::[0m All 12 Phase 15 OTA, Boot Counter & Rollback tests PASSED!
+
+PASS: rollbackIndex unified across verity, crypt, update, rollback, and tests.

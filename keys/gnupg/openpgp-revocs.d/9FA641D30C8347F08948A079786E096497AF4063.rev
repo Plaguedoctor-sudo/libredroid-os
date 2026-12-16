@@ -1,0 +1,28 @@
+This is a revocation certificate for the OpenPGP key:
+
+pub   ed25519 2026-11-29 [SC]
+      9FA641D30C8347F08948A079786E096497AF4063
+uid          Ceremony Witness 3 <witness3@libremobile.invalid>
+
+A revocation certificate is a kind of "kill switch" to publicly
+declare that a key shall not anymore be used.  It is not possible
+to retract such a revocation certificate once it has been published.
+
+Use it to revoke this key in case of a compromise or loss of
+the secret key.  However, if the secret key is still accessible,
+it is better to generate a new revocation certificate and give
+a reason for the revocation.  For details see the description of
+of the gpg command "--generate-revocation" in the GnuPG manual.
+
+To avoid an accidental use of this file, a colon has been inserted
+before the 5 dashes below.  Remove this colon with a text editor
+before importing and publishing this revocation certificate.
+
+:-----BEGIN PGP PUBLIC KEY BLOCK-----
+Comment: This is a revocation certificate
+
+iHgEIBYKACAWIQSfpkHTDINH8IlIoHl4bglkl69AYwUCawyyEgIdAAAKCRB4bglk
+l69AY0i7AP9Q+kD4g2aVJ8cdEKA5OD1T0MqDtj61zlmIxsGzBYkcRQEAki7C6L0C
+M2JnCY6vnbNRuMGmwMhTW+hD1Hywb0gI2wg=
+=23yC
+-----END PGP PUBLIC KEY BLOCK-----

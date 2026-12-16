@@ -7,6 +7,11 @@
 #include <time.h>
 #include <errno.h>
 
+static bool sap_camera_sim_enabled(void) {
+    const char* sim = getenv("LRD_SIMULATE");
+    return sim && strcmp(sim, "1") == 0;
+}
+
 int sap_camera_init(SapCamera* cam, const char* dev_node, const char* media_node) {
     if (!cam) return -1;
     memset(cam, 0, sizeof(SapCamera));
@@ -51,6 +56,11 @@ int sap_camera_start_stream(SapCamera* cam, const SapCameraStreamConfig* config)
 
     if (config->width == 0 || config->height == 0) {
         return -3; // Invalid dimensions
+    }
+
+    if (config->lens != SAP_LENS_PRIVACY_SYNTHETIC && !cam->synthetic_mode_active &&
+        access(cam->device_node, R_OK) != 0 && !sap_camera_sim_enabled()) {
+        return -5; // Hardware camera node unavailable without LRD_SIMULATE=1
     }
 
     cam->config = *config;
@@ -127,7 +137,10 @@ int sap_camera_acquire_frame(SapCamera* cam, SapCameraFrame* frame) {
             buf[i] = (uint8_t)((seed >> 16) & 0xFF);
         }
     } else {
-        // Physical sensor frame: Render simulated ISP luma gradient with frame counter watermark
+        if (access(cam->device_node, R_OK) != 0 && !sap_camera_sim_enabled()) {
+            return -5; // Refuse simulated physical ISP frames without hardware or LRD_SIMULATE=1
+        }
+        // Physical sensor frame: Render simulated ISP luma gradient ONLY when device exists or LRD_SIMULATE=1
         size_t luma_size = (size_t)cam->config.width * cam->config.height;
         for (size_t y = 0; y < cam->config.height; y++) {
             uint8_t row_val = (uint8_t)((y + cam->frame_counter) % 256);

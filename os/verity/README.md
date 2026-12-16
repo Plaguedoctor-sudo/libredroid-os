@@ -38,9 +38,9 @@ attacker who can also write the store can produce a valid rootfs.
 
 ## Policy
   /etc/lrd/verity.conf
-    policy=warn|strict|off        default warn
-    allow_tofu=1                  accept an unsigned rootfs once, then pin
+    policy=strict|warn|off        default strict (requires signed metadata)
+    allow_tofu=0                  never trust unsigned rootfs under strict
     require_for=rootfs            future: boot, recovery
 
-`warn` boots with a visible flag and a blocker in the readiness report.
-`strict` drops to recovery. `off` is for debugging only.
+`strict` (default) drops to recovery / halts on missing or invalid signature.
+`warn` boots with a visible flag and a blocker in the readiness report. `off` is for debugging only.

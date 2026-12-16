@@ -66,29 +66,100 @@ mkdir -p "$STAGE_DIR"/usr/share/profiles
 mkdir -p "$STAGE_DIR"/var/lib/{egress/policy,libredroid}
 mkdir -p "$STAGE_DIR"/{dev,proc,sys,vendor,odm,product,system_ext}
 
-# Symlinks for standard FHS
-ln -sf usr/bin "$STAGE_DIR/bin" 2>/dev/null || true
-ln -sf usr/sbin "$STAGE_DIR/sbin" 2>/dev/null || true
+# FHS links are only needed for the minimal base; a real Debian base already
+# has populated /bin and /sbin and must keep them.
+ensure_fhs_links() {
+    local d
+    for d in bin sbin; do
+        if [ -d "${STAGE_DIR}/${d}" ] && [ -z "$(ls -A "${STAGE_DIR}/${d}" 2>/dev/null)" ]; then
+            rmdir "${STAGE_DIR}/${d}"
+            ln -s "usr/${d}" "${STAGE_DIR}/${d}"
+        fi
+    done
+    if [ -f "${STAGE_DIR}/bin/dash" ] && [ ! -e "${STAGE_DIR}/bin/sh" ]; then
+        ln -s dash "${STAGE_DIR}/bin/sh"
+    fi
+}
 
-# 3. Base Packages Bootstrap (mmdebstrap in chrootless mode if available)
+# 3. Base Packages Bootstrap
+stage_minimal_base() {
+    local busybox="${SCRIPT_DIR}/base/arm64-busybox"
+    [ -x "$busybox" ] || die "Vendored ARM64 busybox base missing: $busybox"
+    warn "Building an EXPLICIT minimal busybox userspace (no mmdebstrap)."
+    warn "Python-dependent lrd daemons are staged but cannot run in this base."
+    cp "$busybox" "${STAGE_DIR}/usr/bin/busybox"
+    for applet in sh ash cat echo mount umount mkdir hostname reboot poweroff \
+                  ps ls cp mv rm printf grep sed awk sleep touch kill; do
+        ln -s busybox "${STAGE_DIR}/usr/bin/${applet}"
+    done
+    ln -s ../bin/busybox "${STAGE_DIR}/usr/sbin/init"
+    cat > "${STAGE_DIR}/etc/inittab" <<'EOF'
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -t sysfs sysfs /sys
+::sysinit:/bin/mkdir -p /dev/pts
+::sysinit:/bin/mount -t devpts devpts /dev/pts
+::sysinit:/bin/hostname -F /etc/hostname
+::respawn:/bin/sh
+::ctrlaltdel:/sbin/reboot
+EOF
+    echo 'root:x:0:0:root:/root:/bin/sh' > "${STAGE_DIR}/etc/passwd"
+    echo 'root:x:0:' > "${STAGE_DIR}/etc/group"
+}
+
+BASE_MODE="minimal-busybox"
+if [ -n "${LRD_BASE_ROOTFS:-}" ]; then
+    # A real, pinned arm64 userspace prepared by mmdebstrap (variant=extract).
+    [ -d "$LRD_BASE_ROOTFS" ] || die "LRD_BASE_ROOTFS is not a directory: $LRD_BASE_ROOTFS"
+    [ -L "$LRD_BASE_ROOTFS/sbin/init" ] || [ -f "$LRD_BASE_ROOTFS/sbin/init" ] || \
+        die "LRD_BASE_ROOTFS has no /sbin/init"
+    if [ -f "$LRD_BASE_ROOTFS/lib/systemd/systemd" ]; then
+        INIT_TARGET="$LRD_BASE_ROOTFS/lib/systemd/systemd"
+    else
+        INIT_TARGET="$LRD_BASE_ROOTFS/sbin/init"
+    fi
+    file "$INIT_TARGET" | grep -q 'aarch64' || \
+        die "LRD_BASE_ROOTFS init binary is not ARM64"
+    [ -f "$LRD_BASE_ROOTFS/bin/dash" ] || [ -f "$LRD_BASE_ROOTFS/bin/bash" ] || \
+        die "LRD_BASE_ROOTFS has no real shell"
+    say "[2/6] Using prepared ARM64 Debian base: $LRD_BASE_ROOTFS"
+    cp -a "${LRD_BASE_ROOTFS}/." "${STAGE_DIR}/"
+    BASE_MODE="debian-arm64-extracted"
+    mkdir -p "${STAGE_DIR}/usr/share/doc/libremobile"
+    cat > "${STAGE_DIR}/usr/share/doc/libremobile/base-provenance.txt" <<EOF
+ARM64 userspace extracted from Debian bookworm pinned snapshot
+${DEBIAN_SNAPSHOT}
+Source: ${DEBIAN_MIRROR}
+Prepared via LRD_BASE_ROOTFS; no maintainer scripts were run on the host.
+EOF
+    cp "${REPO_ROOT}/build/arm64-base-packages.txt" \
+        "${STAGE_DIR}/usr/share/doc/libremobile/base-packages.txt"
+    ensure_fhs_links
+else
 MMDEBSTRAP="$(which mmdebstrap 2>/dev/null || echo "${HOME}/.local/bin/mmdebstrap")"
 if [ -x "$MMDEBSTRAP" ] && [ "${FAST_STAGE:-0}" -ne 1 ]; then
     say "[2/6] Bootstrapping pristine Debian arm64 rootfs via mmdebstrap from snapshot..."
     say "      Mirror: $DEBIAN_MIRROR"
-    "$MMDEBSTRAP" \
+    if "$MMDEBSTRAP" \
         --mode=chrootless \
         --arch=arm64 \
         --variant=essential \
         --aptopt='Acquire::Check-Valid-Until "false";' \
         --aptopt='Acquire::Retries "3";' \
-        --include="systemd,systemd-sysv,udev,dbus,nftables,unbound,wireguard-tools,iproute2" \
+        --include="dash,bash,python3-minimal,systemd,systemd-sysv,udev,dbus,nftables,unbound,wireguard-tools,iproute2" \
         "$DEBIAN_SUITE" \
         "$STAGE_DIR" \
-        "$DEBIAN_MIRROR" 2>/dev/null || {
-            warn "Remote snapshot bootstrap timed out or restricted. Falling back to in-tree coreutils skeleton."
-        }
+        "$DEBIAN_MIRROR" 2>/dev/null; then
+        BASE_MODE="debian-mmdebstrap"
+        [ -e "${STAGE_DIR}/usr/bin/sh" ] || [ -e "${STAGE_DIR}/bin/sh" ] || \
+            die "mmdebstrap produced no shell; refusing to package a non-bootable rootfs."
+    else
+        die "mmdebstrap failed. Install a working arm64 bootstrap tool; refusing to emit a hollow rootfs."
+    fi
+    ensure_fhs_links
 else
-    say "[2/6] Fast stage mode: Using verified in-tree base system."
+    stage_minimal_base
+    ensure_fhs_links
+fi
 fi
 
 # 4. Inject Verified LibreMobile Profiles & Early-Boot Applier
@@ -122,18 +193,338 @@ cp "${REPO_ROOT}/egress/vpn/lrd-vpn-manager.py" "${STAGE_DIR}/usr/bin/lrd-vpn-ma
 cp "${REPO_ROOT}/android/waydroid/lrd-waydroid-freezer" "${STAGE_DIR}/usr/bin/lrd-waydroid-freezer"
 cp "${REPO_ROOT}/android/waydroid/lrd-fdroid-installer" "${STAGE_DIR}/usr/bin/lrd-fdroid-installer"
 cp "${REPO_ROOT}/scripts/lrd-security-harness.py" "${STAGE_DIR}/usr/bin/lrd-security-harness"
+cp "${REPO_ROOT}/os/security/boot/lrd-boot-integrity" "${STAGE_DIR}/usr/bin/lrd-boot-integrity"
+cp "${REPO_ROOT}/os/verity/lrd-verity" "${STAGE_DIR}/usr/bin/lrd-verity"
+cp "${REPO_ROOT}/os/verity/lrd-verity-check" "${STAGE_DIR}/usr/bin/lrd-verity-check"
+cp "${REPO_ROOT}/os/security/rollback/lrd-rollback" "${STAGE_DIR}/usr/bin/lrd-rollback"
+cp "${REPO_ROOT}/os/settings/security/lrd-security" "${STAGE_DIR}/usr/bin/lrd-security"
+cp "${REPO_ROOT}/os/account/lrd-user" "${STAGE_DIR}/usr/bin/lrd-user"
+cp "${REPO_ROOT}/os/security/harden/lrd-apparmor-enforce.sh" "${STAGE_DIR}/usr/bin/lrd-apparmor-enforce"
+cp "${REPO_ROOT}/os/security/harden/lrd-cgroup-enforce.sh" "${STAGE_DIR}/usr/bin/lrd-cgroup-enforce"
+cp "${REPO_ROOT}/os/security/bridge/lrd-bridge-auth" "${STAGE_DIR}/usr/bin/lrd-bridge-auth"
+cp "${REPO_ROOT}/os/desktop/lrd-shell-launch" "${STAGE_DIR}/usr/bin/lrd-shell-launch"
+cp "${REPO_ROOT}/os/boot/lrd-super-mount" "${STAGE_DIR}/usr/bin/lrd-super-mount"
+mkdir -p "${STAGE_DIR}/usr/sbin"
+cp "${REPO_ROOT}/os/crypt/lrd-crypt" "${STAGE_DIR}/usr/sbin/lrd-crypt"
+cp "${REPO_ROOT}/os/crypt/lrd-crypt-policy" "${STAGE_DIR}/usr/sbin/lrd-crypt-policy"
+chmod 0755 "${STAGE_DIR}/usr/sbin/lrd-crypt" "${STAGE_DIR}/usr/sbin/lrd-crypt-policy"
+
+# Seccomp profile for Chromium shell fallback (step 57)
+mkdir -p "${STAGE_DIR}/etc/lrd/seccomp"
+cp "${REPO_ROOT}/os/security/harden/lrd-chromium-seccomp.json" "${STAGE_DIR}/etc/lrd/seccomp/lrd-chromium-seccomp.json"
+
+# PAM, pwquality, scoped sudo, and hardened sshd configuration (step 49)
+mkdir -p "${STAGE_DIR}/etc/pam.d" "${STAGE_DIR}/etc/security" "${STAGE_DIR}/etc/sudoers.d" "${STAGE_DIR}/etc/ssh/sshd_config.d"
+cp "${REPO_ROOT}/os/account/pam.d/"* "${STAGE_DIR}/etc/pam.d/"
+if ! find "${STAGE_DIR}/usr/lib" "${STAGE_DIR}/lib" -name "pam_pwquality.so" 2>/dev/null | grep -q .; then
+    sed -i '/pam_pwquality\.so/d' "${STAGE_DIR}/etc/pam.d/common-password"
+fi
+cp "${REPO_ROOT}/os/account/security/pwquality.conf" "${STAGE_DIR}/etc/security/pwquality.conf"
+cp "${REPO_ROOT}/os/account/sudoers.d/10-lrd-policy" "${STAGE_DIR}/etc/sudoers.d/10-lrd-policy"
+chmod 0440 "${STAGE_DIR}/etc/sudoers.d/10-lrd-policy"
+cp "${REPO_ROOT}/os/account/ssh/sshd_config.d/10-lrd-hardening.conf" "${STAGE_DIR}/etc/ssh/sshd_config.d/10-lrd-hardening.conf"
+
+if [ "${BASE_MODE}" != "minimal-busybox" ]; then
+    rm -rf "${STAGE_DIR}/var/run" "${STAGE_DIR}/var/lock"
+    ln -s /run "${STAGE_DIR}/var/run"
+    ln -s /run/lock "${STAGE_DIR}/var/lock"
+    chmod 1777 "${STAGE_DIR}/tmp"
+    mkdir -p "${STAGE_DIR}/run/sshd" "${STAGE_DIR}/vendor_dlkm" "${STAGE_DIR}/odm_dlkm"
+    chmod 0755 "${STAGE_DIR}/run/sshd"
+
+    # Restore setuid/setgid permissions stripped by chrootless extraction
+    for suid_bin in usr/bin/sudo bin/su usr/bin/passwd usr/bin/chfn usr/bin/chsh usr/bin/newgrp; do
+        [ -f "${STAGE_DIR}/${suid_bin}" ] && chmod 4755 "${STAGE_DIR}/${suid_bin}"
+    done
+    for sgid_bin in sbin/unix_chkpwd usr/bin/chage usr/bin/expiry; do
+        [ -f "${STAGE_DIR}/${sgid_bin}" ] && chmod 2755 "${STAGE_DIR}/${sgid_bin}"
+    done
+    [ -f "${STAGE_DIR}/etc/sudoers" ] && chmod 0440 "${STAGE_DIR}/etc/sudoers"
+    [ -f "${STAGE_DIR}/etc/sudoers.d/README" ] && chmod 0440 "${STAGE_DIR}/etc/sudoers.d/README"
+    [ -x "${STAGE_DIR}/usr/bin/gawk" ] && [ ! -e "${STAGE_DIR}/usr/bin/awk" ] && ln -sf gawk "${STAGE_DIR}/usr/bin/awk"
+    [ -x "${STAGE_DIR}/usr/bin/nano" ] && [ ! -e "${STAGE_DIR}/usr/bin/editor" ] && ln -sf nano "${STAGE_DIR}/usr/bin/editor"
+
+    # Populate Debian base accounts, service users, and admin user 'lrd' (uid 1000)
+    if [ ! -f "${STAGE_DIR}/etc/passwd" ]; then
+        cat > "${STAGE_DIR}/etc/passwd" <<'EOF'
+root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+bin:x:2:2:bin:/bin:/usr/sbin/nologin
+sys:x:3:3:sys:/dev:/usr/sbin/nologin
+sync:x:4:65534:sync:/bin:/bin/sync
+games:x:5:60:games:/usr/games:/usr/sbin/nologin
+man:x:6:12:man:/var/cache/man:/usr/sbin/nologin
+lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin
+mail:x:8:8:mail:/var/mail:/usr/sbin/nologin
+news:x:9:9:news:/var/spool/news:/usr/sbin/nologin
+uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin
+proxy:x:13:13:proxy:/bin:/usr/sbin/nologin
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+backup:x:34:34:backup:/var/backups:/usr/sbin/nologin
+_apt:x:42:65534::/nonexistent:/usr/sbin/nologin
+systemd-network:x:100:102:systemd Network Management:/:/usr/sbin/nologin
+systemd-resolve:x:101:103:systemd Resolver:/:/usr/sbin/nologin
+systemd-timesync:x:102:104:systemd Time Synchronization:/:/usr/sbin/nologin
+messagebus:x:103:105::/nonexistent:/usr/sbin/nologin
+sshd:x:104:65534::/run/sshd:/usr/sbin/nologin
+unbound:x:105:106::/var/lib/unbound:/usr/sbin/nologin
+lrd:x:1000:1000:LibreMobile User:/home/lrd:/bin/bash
+nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+EOF
+    fi
+    if [ ! -f "${STAGE_DIR}/etc/group" ]; then
+        cat > "${STAGE_DIR}/etc/group" <<'EOF'
+root:x:0:
+daemon:x:1:
+bin:x:2:
+sys:x:3:
+adm:x:4:lrd
+tty:x:5:
+disk:x:6:
+lp:x:7:
+mail:x:8:
+news:x:9:
+uucp:x:10:
+man:x:12:
+proxy:x:13:
+kmem:x:15:
+dialout:x:20:lrd
+cdrom:x:24:
+sudo:x:27:lrd
+audio:x:29:lrd
+dip:x:30:
+www-data:x:33:
+backup:x:34:
+operator:x:37:
+utmp:x:43:
+shadow:x:42:
+video:x:44:lrd
+sasl:x:45:
+plugdev:x:46:lrd
+staff:x:50:
+users:x:100:
+systemd-journal:x:101:
+systemd-network:x:102:
+systemd-resolve:x:103:
+systemd-timesync:x:104:
+messagebus:x:105:
+unbound:x:106:
+kvm:x:107:
+render:x:108:lrd
+input:x:109:lrd
+sgx:x:110:
+netdev:x:111:lrd
+bluetooth:x:112:lrd
+libredroid-admin:x:113:lrd
+lrd:x:1000:
+nogroup:x:65534:
+EOF
+    fi
+    if [ ! -f "${STAGE_DIR}/etc/shadow" ]; then
+        cat > "${STAGE_DIR}/etc/shadow" <<'EOF'
+root:!:19675:0:99999:7:::
+daemon:*:19675:0:99999:7:::
+bin:*:19675:0:99999:7:::
+sys:*:19675:0:99999:7:::
+sync:*:19675:0:99999:7:::
+_apt:*:19675:0:99999:7:::
+systemd-network:*:19675:0:99999:7:::
+systemd-resolve:*:19675:0:99999:7:::
+systemd-timesync:*:19675:0:99999:7:::
+messagebus:*:19675:0:99999:7:::
+sshd:*:19675:0:99999:7:::
+unbound:*:19675:0:99999:7:::
+lrd:!:19675:0:99999:7:::
+nobody:*:19675:0:99999:7:::
+EOF
+        chmod 0640 "${STAGE_DIR}/etc/shadow"
+    fi
+    if [ ! -f "${STAGE_DIR}/etc/gshadow" ]; then
+        cat > "${STAGE_DIR}/etc/gshadow" <<'EOF'
+root:*::
+sudo:*::lrd
+shadow:*::
+lrd:!::
+nogroup:*::
+EOF
+        chmod 0640 "${STAGE_DIR}/etc/gshadow"
+    fi
+
+    mkdir -p "${STAGE_DIR}/home/lrd/.ssh" "${STAGE_DIR}/home/lrd/.lrd" "${STAGE_DIR}/root"
+    chmod 0755 "${STAGE_DIR}/home/lrd"
+    chmod 0700 "${STAGE_DIR}/home/lrd/.ssh"
+    [ -f "${STAGE_DIR}/usr/share/base-files/dot.bashrc" ] && {
+        cp "${STAGE_DIR}/usr/share/base-files/dot.bashrc" "${STAGE_DIR}/home/lrd/.bashrc"
+        cp "${STAGE_DIR}/usr/share/base-files/dot.bashrc" "${STAGE_DIR}/root/.bashrc"
+    }
+    [ -f "${STAGE_DIR}/usr/share/base-files/dot.profile" ] && {
+        cp "${STAGE_DIR}/usr/share/base-files/dot.profile" "${STAGE_DIR}/home/lrd/.profile"
+        cp "${STAGE_DIR}/usr/share/base-files/dot.profile" "${STAGE_DIR}/root/.profile"
+    }
+    [ -f "${STAGE_DIR}/usr/share/base-files/profile" ] && [ ! -f "${STAGE_DIR}/etc/profile" ] && \
+        cp "${STAGE_DIR}/usr/share/base-files/profile" "${STAGE_DIR}/etc/profile"
+
+    cat > "${STAGE_DIR}/etc/nsswitch.conf" <<'EOF'
+passwd:         files
+group:          files
+shadow:         files
+hosts:          files dns
+networks:       files
+protocols:      db files
+services:       db files
+ethers:         db files
+rpc:            db files
+EOF
+    cat > "${STAGE_DIR}/etc/shells" <<'EOF'
+/bin/sh
+/bin/dash
+/bin/bash
+/usr/bin/sh
+/usr/bin/bash
+EOF
+    mkdir -p "${STAGE_DIR}/etc/default"
+    printf 'LANG=C.UTF-8\n' > "${STAGE_DIR}/etc/default/locale"
+
+    # Build ca-certificates.crt deterministically from extracted Mozilla roots
+    if [ -d "${STAGE_DIR}/usr/share/ca-certificates/mozilla" ]; then
+        mkdir -p "${STAGE_DIR}/etc/ssl/certs"
+        LC_ALL=C find "${STAGE_DIR}/usr/share/ca-certificates/mozilla" -type f -name '*.crt' | LC_ALL=C sort | \
+            xargs cat > "${STAGE_DIR}/etc/ssl/certs/ca-certificates.crt"
+        chmod 0644 "${STAGE_DIR}/etc/ssl/certs/ca-certificates.crt"
+    fi
+
+    # PAM session includes required by sshd/sudo/su/login (missing in extract mode)
+    cat > "${STAGE_DIR}/etc/pam.d/common-session" <<'EOF'
+session [default=1]                     pam_permit.so
+session requisite                       pam_deny.so
+session required                        pam_permit.so
+session required                        pam_unix.so
+session [success=ok module_unknown=ignore default=ignore] pam_systemd.so
+EOF
+    if ! find "${STAGE_DIR}/usr/lib" "${STAGE_DIR}/lib" -name "pam_systemd.so" 2>/dev/null | grep -q .; then
+        sed -i '/pam_systemd\.so/d' "${STAGE_DIR}/etc/pam.d/common-session"
+    fi
+    cat > "${STAGE_DIR}/etc/pam.d/common-session-noninteractive" <<'EOF'
+session [default=1]                     pam_permit.so
+session requisite                       pam_deny.so
+session required                        pam_permit.so
+session required                        pam_unix.so
+EOF
+
+    # OpenSSH daemon config + first-boot host key generator
+    if [ -f "${STAGE_DIR}/usr/share/openssh/sshd_config" ] && [ ! -f "${STAGE_DIR}/etc/ssh/sshd_config" ]; then
+        cp "${STAGE_DIR}/usr/share/openssh/sshd_config" "${STAGE_DIR}/etc/ssh/sshd_config"
+    fi
+    if [ -f "${STAGE_DIR}/etc/pam.d/sshd" ]; then
+        # GKI Android kernels may not support audit_loginuid writes; do not fail logins on ENOENT/EPERM.
+        sed -i 's/^\(session[[:space:]]*\)required\([[:space:]]*pam_loginuid\.so\)/\1optional\2/' "${STAGE_DIR}/etc/pam.d/sshd"
+    fi
+    cat > "${STAGE_DIR}/etc/systemd/system/lrd-sshd-keygen.service" <<'EOF'
+[Unit]
+Description=LibreMobile First-Boot OpenSSH Host Key Generator
+Before=ssh.service
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/mkdir -p /run/sshd
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    ln -sf /etc/systemd/system/lrd-sshd-keygen.service "${STAGE_DIR}/etc/systemd/system/multi-user.target.wants/lrd-sshd-keygen.service"
+    if [ -f "${STAGE_DIR}/lib/systemd/system/ssh.service" ]; then
+        ln -sf /lib/systemd/system/ssh.service "${STAGE_DIR}/etc/systemd/system/multi-user.target.wants/ssh.service"
+    fi
+
+    # Enable USB CDC-ACM serial console login on /dev/ttyGS0 without waiting on dev-ttyGS0.device (CONFIG_DEVTMPFS=n)
+    mkdir -p "${STAGE_DIR}/etc/systemd/system/getty.target.wants"
+    cat > "${STAGE_DIR}/etc/systemd/system/lrd-ttygs0-getty.service" <<'EOF'
+[Unit]
+Description=LibreMobile USB Gadget Serial Getty (ttyGS0)
+After=lrd-usb-gadget.service systemd-user-sessions.service
+ConditionPathExists=/dev/ttyGS0
+Conflicts=rescue.service
+Before=getty.target rescue.service
+
+[Service]
+ExecStart=-/sbin/agetty -o '-p -- \\u' --keep-baud 115200,57600,38400,9600 ttyGS0 vt102
+Type=idle
+Restart=always
+UtmpIdentifier=ttyGS0
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/ttyGS0
+TTYReset=yes
+TTYVHangup=yes
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+
+[Install]
+WantedBy=getty.target
+EOF
+    ln -sf /etc/systemd/system/lrd-ttygs0-getty.service "${STAGE_DIR}/etc/systemd/system/getty.target.wants/lrd-ttygs0-getty.service"
+
+    # Non-blocking hardware/vendor bringup unit (mounts super /vendor + loads display/touch modules + refreshes /dev nodes)
+    cat > "${STAGE_DIR}/etc/systemd/system/lrd-hw-bringup.service" <<'EOF'
+[Unit]
+Description=LibreMobile Hardware Vendor Mount & Display/Touch Bringup
+After=local-fs.target lrd-usb-gadget.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/usr/bin/lrd-super-mount > /run/lrd/hw-bringup.txt 2>&1 || true; if [ -f /run/lrd/hwmodules/load.order ]; then while IFS= read -r m; do [ -f "/run/lrd/hwmodules/$m" ] && insmod "/run/lrd/hwmodules/$m" >> /run/lrd/hw-bringup.txt 2>&1 || true; done < /run/lrd/hwmodules/load.order; fi; if [ -x /run/lrd/busybox ]; then /run/lrd/busybox mdev -s 2>/dev/null || true; chmod 0666 /dev/null /dev/zero /dev/random /dev/urandom 2>/dev/null || true; chgrp video /dev/dri/card* 2>/dev/null || true; chmod 0660 /dev/dri/card* 2>/dev/null || true; chgrp input /dev/input/event* 2>/dev/null || true; chmod 0660 /dev/input/event* 2>/dev/null || true; chgrp dialout /dev/ttyGS0 2>/dev/null || true; chmod 0660 /dev/ttyGS0 2>/dev/null || true; fi; { ls -la /dev/dri /dev/input /sys/class/drm /sys/class/backlight 2>&1 || true; } >> /run/lrd/hw-bringup.txt'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    ln -sf /etc/systemd/system/lrd-hw-bringup.service "${STAGE_DIR}/etc/systemd/system/multi-user.target.wants/lrd-hw-bringup.service"
+fi
+
+# Install pinned verity public key & strict verity policy
+mkdir -p "${STAGE_DIR}/etc/lrd/keys"
+[ -f "${REPO_ROOT}/keys/verity.pub.pem" ] && cp "${REPO_ROOT}/keys/verity.pub.pem" "${STAGE_DIR}/etc/lrd/keys/verity.pub.pem"
+[ -f "${REPO_ROOT}/keys/verity.fingerprint" ] && cp "${REPO_ROOT}/keys/verity.fingerprint" "${STAGE_DIR}/etc/lrd/keys/verity.fingerprint"
+cat > "${STAGE_DIR}/etc/lrd/verity.conf" <<'EOF'
+policy=strict
+allow_tofu=0
+require_for=rootfs
+EOF
+
+# Native ARM64 daemons (cross-compiled in step 12); never ship x86-64 ELFs.
+for daemon in telephony/lrd-telephonyd telephony/lrd-telephony sensors/lrd-sensord power/lrd-wakelockd; do
+    src="${REPO_ROOT}/android/${daemon}"
+    file "$src" | grep -q 'aarch64' || die "Refusing to ship non-ARM64 daemon: $src"
+    cp "$src" "${STAGE_DIR}/usr/bin/"
+done
 
 chmod 0755 "${STAGE_DIR}/usr/bin/"lrd-*
 
-# Copy AppArmor profiles
-mkdir -p "${STAGE_DIR}/etc/apparmor.d"
+# Copy AppArmor profiles & enable MAC + cgroup units at boot (steps 54, 55, 58)
+mkdir -p "${STAGE_DIR}/etc/apparmor.d/libredroid"
 cp -r "${REPO_ROOT}/config/apparmor/"* "${STAGE_DIR}/etc/apparmor.d/" 2>/dev/null || true
+LRD_APPARMOR_DIR="${STAGE_DIR}/etc/apparmor.d/libredroid" bash "${REPO_ROOT}/os/security/harden/lrd-apparmor-enforce.sh" --generate-only
+cp "${REPO_ROOT}/os/systemd/system/lrd-apparmor.service" "${STAGE_DIR}/etc/systemd/system/"
+ln -sf /etc/systemd/system/lrd-apparmor.service "${STAGE_DIR}/etc/systemd/system/sysinit.target.wants/"
+ln -sf /etc/systemd/system/lrd-apparmor.service "${STAGE_DIR}/etc/systemd/system/multi-user.target.wants/"
+
+cp "${REPO_ROOT}/os/systemd/system/lrd.slice" "${STAGE_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/os/systemd/system/lrd-domains.slice" "${STAGE_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/os/systemd/system/lrd-cgroup.service" "${STAGE_DIR}/etc/systemd/system/"
+ln -sf /etc/systemd/system/lrd-cgroup.service "${STAGE_DIR}/etc/systemd/system/multi-user.target.wants/"
+LRD_SYSTEMD_DIR="${STAGE_DIR}/etc/systemd/system" bash "${REPO_ROOT}/os/security/harden/lrd-cgroup-enforce.sh" --write-only
 
 # Copy standard egress policy definitions
 cp -r "${REPO_ROOT}/egress/policy/"*.toml "${STAGE_DIR}/var/lib/egress/policy/" 2>/dev/null || true
 
 cp "${REPO_ROOT}/egress/systemd/lrd-egress.service" "${STAGE_DIR}/etc/systemd/system/"
 ln -sf /etc/systemd/system/lrd-egress.service "${STAGE_DIR}/etc/systemd/system/sysinit.target.wants/"
+
+# Ensure strict non-world-writable permissions on all systemd units and drop-ins
+find "${STAGE_DIR}/etc/systemd/system" -type d -exec chmod 0755 {} +
+find "${STAGE_DIR}/etc/systemd/system" -type f -exec chmod 0644 {} +
 
 # 6. Inject Local Unbound DoT (DNS-over-TLS) Resolver Config
 say "[5/6] Hardening DNS resolution (Unbound DoT to 9.9.9.9 / 1.1.1.1)..."
@@ -215,13 +606,9 @@ cat << 'EOF' > "${STAGE_DIR}/etc/hosts"
 ::1       localhost ip6-localhost ip6-loopback
 EOF
 
-# Read-only rootfs fstab declaration
+# Runtime fstab (dm-verity / + persistent userdata overlay + moved /run managed by initramfs)
 cat << 'EOF' > "${STAGE_DIR}/etc/fstab"
-# LibreMobile Read-Only dm-verity rootfs
-LABEL=LRDROOT   /          ext4   ro,relatime,errors=remount-ro 0 1
-LABEL=LRDDATA   /overlay   ext4   rw,noatime,errors=continue    0 2
 tmpfs           /tmp       tmpfs  defaults,nosuid,nodev         0 0
-tmpfs           /run       tmpfs  defaults,nosuid,nodev         0 0
 EOF
 
 # 9. Deterministic Ext4 Compilation
@@ -230,7 +617,7 @@ rm -f "$ROOTFS_IMG"
 
 # Compile time/ctime normalization shim if missing
 REPRO_SO="${SCRIPT_DIR}/repro_time.so"
-if [ ! -f "$REPRO_SO" ]; then
+if [ ! -f "$REPRO_SO" ] || [ "${SCRIPT_DIR}/repro_time.c" -nt "$REPRO_SO" ]; then
     gcc -O2 -shared -fPIC -o "$REPRO_SO" "${SCRIPT_DIR}/repro_time.c" -ldl
 fi
 
@@ -240,8 +627,8 @@ find "$STAGE_DIR" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 # Generate bit-for-bit deterministic ext4 image
 # -O ^extra_isize,^has_journal eliminates host nanosecond time jitter
 # and volatile journal state, strictly required for read-only dm-verity images.
-# LD_PRELOAD clamps inode ctime and time syscalls to SOURCE_DATE_EPOCH.
-LD_PRELOAD="$REPRO_SO" mke2fs -t ext4 \
+# LD_PRELOAD clamps inode ctime/time and normalizes uid/gid to 0:0 (root).
+LRD_ROOT_OWNER=1 LD_PRELOAD="$REPRO_SO" mke2fs -t ext4 \
        -T default \
        -U "$MKE2FS_UUID" \
        -E hash_seed="$MKE2FS_HASH_SEED" \
@@ -251,8 +638,20 @@ LD_PRELOAD="$REPRO_SO" mke2fs -t ext4 \
        -b 4096 \
        "$ROOTFS_IMG" "$SIZE" >/dev/null
 
+# Refuse to ship a filesystem that has no init and no shell.
+HAS_INIT=0
+for dir in /sbin /usr/sbin; do
+    debugfs -R "ls -l $dir" "$ROOTFS_IMG" 2>/dev/null | grep -q " init$" && HAS_INIT=1
+done
+[ "$HAS_INIT" -eq 1 ] || die "Rootfs has no /sbin/init; refusing to declare it bootable."
+HAS_SH=0
+for dir in /bin /usr/bin; do
+    debugfs -R "ls -l $dir" "$ROOTFS_IMG" 2>/dev/null | grep -q " sh$" && HAS_SH=1
+done
+[ "$HAS_SH" -eq 1 ] || die "Rootfs has no /bin/sh; refusing to declare it bootable."
+
 # Generate Cryptographic Hashes & Provenance Manifest
-cd "$OUTPUT_DIR"
+cd "$OUTPUT_DIR" || exit 1
 sha256sum "$(basename "$ROOTFS_IMG")" > "$(basename "$ROOTFS_IMG").sha256"
 
 cat << EOF > "${OUTPUT_DIR}/build-manifest.json"
@@ -260,12 +659,14 @@ cat << EOF > "${OUTPUT_DIR}/build-manifest.json"
   "os_name": "LibreMobile OS",
   "version": "1.0.0",
   "architecture": "arm64",
+  "userspace_base": "${BASE_MODE}",
   "license": "GPL-3.0",
   "rootfs_image": "$(basename "$ROOTFS_IMG")",
   "rootfs_sha256": "$(awk '{print $1}' "$(basename "$ROOTFS_IMG").sha256")",
   "source_date_epoch": ${SOURCE_DATE_EPOCH},
   "mke2fs_uuid": "${MKE2FS_UUID}",
   "debian_snapshot": "${DEBIAN_SNAPSHOT}",
+  "base_packages_file": "usr/share/doc/libremobile/base-packages.txt",
   "proprietary_blobs_in_rootfs": false,
   "supported_profiles": [
     "vidofnir (Volla Phone X23)",

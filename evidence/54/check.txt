@@ -1,0 +1,19 @@
+# Step 54 check — AppArmor profiles target real /usr/bin paths and parse cleanly
+UTC: 2026-12-14T18:26:45Z
+--- Check 1: no nonexistent /usr/libexec/libredroid paths remain ---
+matches: 0
+--- Check 2: generate profiles and validate with apparmor_parser ---
+apparmor_parser OK: usr.bin.lrd-bridge
+apparmor_parser OK: usr.bin.lrdd
+apparmor_parser OK: usr.bin.lrd-dnsd
+apparmor_parser OK: usr.bin.lrd-poisoner
+apparmor_parser OK: usr.bin.lrd-sensord
+apparmor_parser OK: usr.bin.lrd-telephonyd
+apparmor_parser OK: usr.sbin.lrd-egressd
+apparmor_parser OK: usr.sbin.lrd-unbound
+apparmor_parser OK: libredroid.bridge
+apparmor_parser OK: usr.bin.lrdd
+apparmor_parser OK: usr.lib.lrd.lrd-api.py
+--- Check 3: verify profile attachments match installed binary paths ---
+
+PASS: all AppArmor profiles target real binary paths and compile cleanly with apparmor_parser.

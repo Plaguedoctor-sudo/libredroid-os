@@ -1,0 +1,6 @@
+{
+  "root_hash": "a96d5f82291ba8aa47e12a2e64045070c0739edecf5ee61f2c756e0efd81c97c",
+  "salt": "6fdcda5d81b4eaa5babf3c7525f629d57085fe8a4461f5949b9842bbf6fe82b2",
+  "data_blocks": 1024,
+  "table": "0 8192 verity 1 verity_data.img vh3.img 4096 4096 1024 1 sha256 a96d5f82291ba8aa47e12a2e64045070c0739edecf5ee61f2c756e0efd81c97c 6fdcda5d81b4eaa5babf3c7525f629d57085fe8a4461f5949b9842bbf6fe82b2"
+}

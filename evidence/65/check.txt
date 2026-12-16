@@ -1,0 +1,7 @@
+# Step 65 check — atomic boot/vendor_boot/rootfs writes + 10 power-cut cycles
+UTC: 2026-12-16T15:29:19Z
+cycle 1/10 (powercut=after_rootfs): active slot A intact, uncommitted slot B refused (apply rc=1)
+cycle 2/10 (powercut=after_boot): active slot A intact, uncommitted slot B refused (apply rc=1)
+cycle 3/10 (powercut=after_vendor_boot): active slot A intact, uncommitted slot B refused (apply rc=1)
+cycle 4/10 (powercut=after_verity): active slot A intact, uncommitted slot B refused (apply rc=1)
+cycle 5/10 (SIGKILL mid-stage): active slot A intact, incomplete txn recovered/refused

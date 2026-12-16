@@ -1,17 +1,19 @@
 {
   "comment": "Seccomp-BPF allowlist profile for Chromium browser running as the LibreDroid shell",
   "version": 1,
-  "architecture": "x86_64",
-  "default_action": "SCMP_ACT_KILL_PROCESS",
+  "defaultAction": "SCMP_ACT_KILL_PROCESS",
+  "architectures": [
+    "SCMP_ARCH_X86_64",
+    "SCMP_ARCH_AARCH64"
+  ],
   "syscalls": [
     {
+      "comment": "Core rendering, IPC, and non-privileged file/event syscalls (no clone, prctl, mmap, mprotect, or socket)",
       "names": [
         "read",
         "write",
         "open",
         "close",
-        "mmap",
-        "mprotect",
         "munmap",
         "brk",
         "rt_sigaction",
@@ -23,14 +25,12 @@
         "recvfrom",
         "sendmsg",
         "recvmsg",
-        "socket",
         "connect",
         "bind",
         "listen",
         "accept",
         "getsockopt",
         "setsockopt",
-        "clone",
         "execve",
         "wait4",
         "exit",
@@ -39,7 +39,6 @@
         "getppid",
         "futex",
         "set_robust_list",
-        "prctl",
         "arch_prctl",
         "openat",
         "stat",
@@ -68,15 +67,16 @@
       "args": []
     },
     {
-      "comment": "Allow clone only for thread creation (not new user namespaces)",
+      "comment": "Allow clone only when CLONE_NEWUSER (0x10000000) is NOT set",
       "names": ["clone"],
       "action": "SCMP_ACT_ALLOW",
       "args": [
         {
           "index": 0,
-          "value": 2114060288,
+          "value": 268435456,
+          "valueTwo": 0,
           "op": "SCMP_CMP_MASKED_EQ",
-          "comment": "CLONE_NEWUSER bit must NOT be set; Chromium renderer threads use CLONE_THREAD|CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND"
+          "comment": "CLONE_NEWUSER bit must be 0"
         }
       ]
     },
@@ -87,7 +87,7 @@
       "args": [
         { "index": 0, "value": 15, "op": "SCMP_CMP_EQ", "comment": "PR_SET_NAME" },
         { "index": 0, "value": 16, "op": "SCMP_CMP_EQ", "comment": "PR_GET_NAME" },
-        { "index": 0, "value":  4, "op": "SCMP_CMP_EQ", "comment": "PR_SET_DUMPABLE=0 — disable coredumps" },
+        { "index": 0, "value":  4, "op": "SCMP_CMP_EQ", "comment": "PR_SET_DUMPABLE=0" },
         { "index": 0, "value":  3, "op": "SCMP_CMP_EQ", "comment": "PR_GET_DUMPABLE" },
         { "index": 0, "value": 22, "op": "SCMP_CMP_EQ", "comment": "PR_SET_SECCOMP" },
         { "index": 0, "value": 21, "op": "SCMP_CMP_EQ", "comment": "PR_GET_SECCOMP" },
@@ -97,13 +97,49 @@
       ]
     },
     {
-      "comment": "mmap: deny executable anonymous mappings to mitigate JIT spraying (allow MAP_ANONYMOUS without PROT_EXEC, or file-backed PROT_EXEC)",
+      "comment": "mmap W^X rule 1: allow anonymous/private mappings only without PROT_EXEC (prot & 0x4 == 0)",
       "names": ["mmap"],
       "action": "SCMP_ACT_ALLOW",
-      "args": []
+      "args": [
+        {
+          "index": 2,
+          "value": 4,
+          "valueTwo": 0,
+          "op": "SCMP_CMP_MASKED_EQ",
+          "comment": "PROT_EXEC must not be set for anonymous mappings"
+        }
+      ]
     },
     {
-      "comment": "socket: restrict to AF_UNIX, AF_INET, AF_INET6, AF_NETLINK (read-only stats)",
+      "comment": "mmap W^X rule 2: allow file-backed mappings with PROT_EXEC only when MAP_ANONYMOUS (0x20) is not set",
+      "names": ["mmap"],
+      "action": "SCMP_ACT_ALLOW",
+      "args": [
+        {
+          "index": 3,
+          "value": 32,
+          "valueTwo": 0,
+          "op": "SCMP_CMP_MASKED_EQ",
+          "comment": "MAP_ANONYMOUS must be 0 when PROT_EXEC is requested"
+        }
+      ]
+    },
+    {
+      "comment": "mprotect W^X: forbid transitioning memory to PROT_EXEC (prot & 0x4 == 0)",
+      "names": ["mprotect"],
+      "action": "SCMP_ACT_ALLOW",
+      "args": [
+        {
+          "index": 2,
+          "value": 4,
+          "valueTwo": 0,
+          "op": "SCMP_CMP_MASKED_EQ",
+          "comment": "Deny PROT_EXEC on mprotect"
+        }
+      ]
+    },
+    {
+      "comment": "socket: restrict to AF_UNIX, AF_INET, AF_INET6, AF_NETLINK",
       "names": ["socket"],
       "action": "SCMP_ACT_ALLOW",
       "args": [
@@ -116,7 +152,7 @@
   ],
   "metadata": {
     "profile": "lrd-chromium-shell",
-    "description": "Seccomp-BPF allowlist for Chromium running as the LibreDroid OS shell UI. Principle of least privilege: only syscalls required for rendering, IPC, and network are permitted. All others kill the offending process.",
+    "description": "Seccomp-BPF allowlist for Chromium running as the LibreDroid OS shell UI without contradictory unconditional rules.",
     "target_binary": "/usr/bin/chromium",
     "maintained_by": "LibreDroid Security Team",
     "spdx": "GPL-3.0-or-later"

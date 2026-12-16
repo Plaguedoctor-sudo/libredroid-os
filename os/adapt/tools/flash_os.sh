@@ -3,12 +3,12 @@
 # Leaves stock Android in active slot untouched; installs LibreDroid to inactive slot.
 set -Eeuo pipefail
 
-export ANDROID_USER_HOME="${ANDROID_USER_HOME:-/home/user/libredroid-os/.adb}"
-export ANDROID_SDK_HOME="${ANDROID_SDK_HOME:-/home/user/libredroid-os/.adb}"
-export HOME="${HOME:-/home/user/libredroid-os/.adb}"
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
-BACKUP_DIR="${LRD_BACKUP_DIR:-/home/user/libredroid-os/lrd-backups}"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+ADB_HOME="${ANDROID_USER_HOME:-${HOME}/.adb}"
+export ANDROID_USER_HOME="$ADB_HOME"
+export ANDROID_SDK_HOME="$ADB_HOME"
+BACKUP_DIR="${LRD_BACKUP_DIR:-${REPO_ROOT}/lrd-backups}"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[1;36m'; BOLD='\033[1m'; NC='\033[0m'
 say(){ printf "${CYAN}::${NC} %s\n" "$*"; }
@@ -123,6 +123,20 @@ fi
 [ -n "$BOOT_IMG" ] && [ -f "$BOOT_IMG" ] || die "Missing boot image (--boot <boot.img>)"
 [ -n "$SYSTEM_IMG" ] && [ -f "$SYSTEM_IMG" ] || die "Missing system rootfs image (--system <system.img>)"
 
+# A symlinked slot image means both slots hold identical bytes; the advertised
+# A/B failsafe then does not exist. Refuse to flash in that case.
+for candidate_img in "$BOOT_IMG" "$SYSTEM_IMG" "$DATA_IMG"; do
+  if [ -n "$candidate_img" ] && [ -L "$candidate_img" ]; then
+    die "Slot image is a symlink ($candidate_img); A/B failsafe would be fake. Build a distinct slot image."
+  fi
+done
+for side in vendor_boot dtbo vbmeta vbmeta_system vbmeta_vendor; do
+  side_img="$(dirname "$BOOT_IMG")/${side}_${SLOT}.img"
+  if [ -L "$side_img" ]; then
+    die "Slot image is a symlink ($side_img); refusing to flash a shared slot payload."
+  fi
+done
+
 say "Images to flash:"
 say "  • boot_${SLOT}:   $BOOT_IMG ($(du -h "$BOOT_IMG" | cut -f1))"
 say "  • system_${SLOT}: $SYSTEM_IMG ($(du -h "$SYSTEM_IMG" | cut -f1))"
@@ -158,12 +172,12 @@ fastboot flash "boot_${SLOT}" "$BOOT_IMG"
 
 if [ -f "$(dirname "$BOOT_IMG")/vendor_boot_${SLOT}.img" ]; then
   say "Flashing physical partition vendor_boot_${SLOT} (Android 14 Vendor DTB & Ramdisk)..."
-  fastboot flash "vendor_boot_${SLOT}" "$(dirname "$BOOT_IMG")/vendor_boot_${SLOT}.img" || warn "vendor_boot flash bypassed"
+  fastboot flash "vendor_boot_${SLOT}" "$(dirname "$BOOT_IMG")/vendor_boot_${SLOT}.img" || die "vendor_boot flash failed"
 fi
 
 if [ -f "$(dirname "$BOOT_IMG")/dtbo_${SLOT}.img" ]; then
   say "Flashing physical partition dtbo_${SLOT} (Android 14 Device Tree Overlay)..."
-  fastboot flash "dtbo_${SLOT}" "$(dirname "$BOOT_IMG")/dtbo_${SLOT}.img" || warn "dtbo flash bypassed"
+  fastboot flash "dtbo_${SLOT}" "$(dirname "$BOOT_IMG")/dtbo_${SLOT}.img" || die "dtbo flash failed"
 fi
 
 

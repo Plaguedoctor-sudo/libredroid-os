@@ -1,5 +1,12 @@
 # LibreDroid OS Build & CI Specification
 
+> **Mobile release builds (step 20):** reproducible artifacts are produced only
+> in the pinned container image `localhost/lrd-repro-tools3:latest` (Debian
+> toolchain, `SOURCE_DATE_EPOCH=1700000000`, `LRD_BASE_ROOTFS` from
+> `build/base.lock`). Two independent containers produced byte-identical
+> artifacts; a host-toolchain build produced different hashes (see
+> `evidence/20/`). `dist-release/` currently contains the pinned-container build.
+
 ## Overview
 LibreDroid v0.1 uses a Debian Trixie (glibc + systemd) baseline to deliver an immediate, reliable kiosk shell hosting the React Vite SPA on Cage and Chromium. Musl + dinit remains the target for LibreDroid v1.0 (see [ADR 0004](docs/adr/0004-v0.1-debian-glibc-stack.md)).
 

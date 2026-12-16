@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Map and mount read-only Android super dynamic partitions (vendor, odm, vendor_dlkm)."""
+
+import os
+import re
+import stat
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+LP_HEADER_MAGIC = 0x414C5030  # "0PLA" in little-endian
+LP_TARGET_TYPE_LINEAR = 0
+TARGETS = ("vendor", "odm", "vendor_dlkm", "odm_dlkm")
+
+
+def find_super_device() -> str | None:
+    for uevent in sorted(Path("/sys/class/block").glob("*/uevent")):
+        try:
+            text = uevent.read_text(errors="replace")
+        except OSError:
+            continue
+        if re.search(r"^PARTNAME=super$", text, re.MULTILINE):
+            devname = uevent.parent.name
+            devnode = Path(f"/dev/{devname}")
+            if not devnode.exists():
+                maj_min = (uevent.parent / "dev").read_text().strip()
+                maj, minor = (int(x) for x in maj_min.split(":"))
+                os.mknod(devnode, 0o660 | stat.S_IFBLK, os.makedev(maj, minor))
+            return str(devnode)
+    return None
+
+
+def active_android_suffix() -> str:
+    # Vendor/odm sit in the stock slot (_a by default when LibreMobile runs on _b).
+    cmdline = Path("/proc/cmdline").read_text(errors="replace") if Path("/proc/cmdline").exists() else ""
+    m = re.search(r"androidboot\.slot_suffix=(_[ab])", cmdline)
+    if m and m.group(1) == "_b":
+        # Prefer _a if _b vendor isn't present inside super; caller falls back gracefully.
+        return "_b"
+    return "_a"
+
+
+def parse_liblp_extents(super_path: str) -> dict[str, list[tuple[int, int]]]:
+    """Parse Android LP metadata header + tables and return partition -> [(start_sector, num_sectors)]."""
+    with open(super_path, "rb") as fp:
+        blob = fp.read(256 * 1024)
+
+    hdr_off = None
+    for off in (12288, 4096 + 4096, 4096 + 8192, 20480, 32768):
+        if off + 128 <= len(blob):
+            magic, major = struct.unpack_from("<IH", blob, off)
+            if magic == LP_HEADER_MAGIC and major == 10:
+                hdr_off = off
+                break
+    if hdr_off is None:
+        # Fallback scan at 512-byte boundaries inside first 128 KiB
+        for off in range(4096, min(len(blob) - 128, 131072), 512):
+            magic, major = struct.unpack_from("<IH", blob, off)
+            if magic == LP_HEADER_MAGIC and major == 10:
+                hdr_off = off
+                break
+    if hdr_off is None:
+        raise RuntimeError(f"Could not locate Android LP metadata header in {super_path}")
+
+    magic, major, minor, hdr_size, _hdr_cksum, tables_size, _tbl_cksum = struct.unpack_from(
+        "<IHH I 32s I 32s", blob, hdr_off
+    )
+    p_off, p_num, p_sz = struct.unpack_from("<III", blob, hdr_off + 80)
+    e_off, e_num, e_sz = struct.unpack_from("<III", blob, hdr_off + 92)
+    tables_base = hdr_off + hdr_size
+    if tables_base + tables_size > len(blob):
+        with open(super_path, "rb") as fp:
+            fp.seek(tables_base)
+            tables = fp.read(tables_size)
+    else:
+        tables = blob[tables_base : tables_base + tables_size]
+
+    extents: list[tuple[int, int, int]] = []
+    for i in range(e_num):
+        num_sec, tgt_type, tgt_data, _tgt_src = struct.unpack_from("<QIQI", tables, e_off + i * e_sz)
+        extents.append((tgt_type, tgt_data, num_sec))
+
+    out: dict[str, list[tuple[int, int]]] = {}
+    for i in range(p_num):
+        raw_name, _attrs, first_ext, num_ext, _grp = struct.unpack_from("<36sIIII", tables, p_off + i * p_sz)
+        name = raw_name.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+        if not name or num_ext == 0:
+            continue
+        segs: list[tuple[int, int]] = []
+        for idx in range(first_ext, first_ext + num_ext):
+            if idx < len(extents) and extents[idx][0] == LP_TARGET_TYPE_LINEAR:
+                segs.append((extents[idx][1], extents[idx][2]))
+        if segs:
+            out[name] = segs
+    return out
+
+
+def ensure_dm_nodes(dm_name: str) -> str:
+    """Ensure /dev/dm-N and /dev/mapper/<dm_name> nodes exist when CONFIG_DEVTMPFS=n."""
+    mapper_path = Path(f"/dev/mapper/{dm_name}")
+    Path("/dev/mapper").mkdir(parents=True, exist_ok=True)
+    for dm_dir in sorted(Path("/sys/block").glob("dm-*")):
+        name_file = dm_dir / "dm" / "name"
+        if not name_file.is_file():
+            continue
+        if name_file.read_text(errors="replace").strip() != dm_name:
+            continue
+        maj_min = (dm_dir / "dev").read_text().strip()
+        maj, minor = (int(x) for x in maj_min.split(":"))
+        dev = os.makedev(maj, minor)
+        knode = Path(f"/dev/{dm_dir.name}")
+        if not knode.exists():
+            os.mknod(knode, 0o660 | stat.S_IFBLK, dev)
+        if not mapper_path.exists():
+            mapper_path.symlink_to(f"../{dm_dir.name}")
+        break
+    return str(mapper_path)
+
+
+def dm_create_ro(dm_name: str, super_dev: str, segs: list[tuple[int, int]]) -> str:
+    mapper_path = f"/dev/mapper/{dm_name}"
+    if Path(mapper_path).exists():
+        return mapper_path
+    # Check if kernel DM device already exists (e.g. previous invocation without /dev node)
+    existing = ensure_dm_nodes(dm_name)
+    if Path(existing).exists():
+        return existing
+    lines = []
+    logical_start = 0
+    for phys_start, num_sectors in segs:
+        lines.append(f"{logical_start} {num_sectors} linear {super_dev} {phys_start}")
+        logical_start += num_sectors
+    table = "\n".join(lines) + "\n"
+    subprocess.run(["dmsetup", "create", dm_name, "--readonly", "--noudevsync"], input=table, text=True, check=True)
+    return ensure_dm_nodes(dm_name)
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        print("lrd-super-mount: must run as root", file=sys.stderr)
+        return 1
+    super_dev = find_super_device()
+    if not super_dev:
+        print("lrd-super-mount: super partition not found", file=sys.stderr)
+        return 1
+    parts = parse_liblp_extents(super_dev)
+    pref = active_android_suffix()
+    fallback = "_b" if pref == "_a" else "_a"
+    mounted = 0
+    for base in TARGETS:
+        mountpoint = Path(f"/{base}")
+        mountpoint.mkdir(parents=True, exist_ok=True)
+        chk = subprocess.run(["mountpoint", "-q", str(mountpoint)], capture_output=True)
+        if chk.returncode == 0:
+            mounted += 1
+            continue
+        for cand in (f"{base}{pref}", f"{base}{fallback}", base):
+            if cand not in parts:
+                continue
+            dm_dev = dm_create_ro(f"lrd-super-{cand}", super_dev, parts[cand])
+            res = subprocess.run(["mount", "-o", "ro", dm_dev, str(mountpoint)], capture_output=True, text=True)
+            if res.returncode == 0:
+                print(f"Mounted {cand} -> {mountpoint} ({dm_dev})")
+                mounted += 1
+                break
+            print(f"warn: mount {cand} failed: {res.stderr.strip()}", file=sys.stderr)
+    print(f"lrd-super-mount: mounted={mounted} from {super_dev}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

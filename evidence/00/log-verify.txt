@@ -1,0 +1,5 @@
+# Phase 0.2 transparency log
+$ python3 scripts/verify-log.py
+✔ Transparency log valid: 9 signed entries, genesis -> head c81e9d0dcd96985cd2f3caa73593a091cb2d57e0c9b022f29dc5dc9a6bced133
+$ wc -l keys/transparency.log
+9 keys/transparency.log

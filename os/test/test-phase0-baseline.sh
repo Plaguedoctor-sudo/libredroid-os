@@ -23,10 +23,29 @@ if grep -E 'die\(\)\s*\{[^}]*exec sh\s*\}' "$INIT_SCRIPT" 2>/dev/null; then
   fail "Vulnerability detected: unguarded exec sh found in die() without lrd.debug=1 gating"
 fi
 
-# Ensure emergency reboot and sysrq trigger are present
+# Ensure emergency reboot and sysrq trigger are present and behavioral die() refuses interactive sh
 grep -q "sysrq-trigger" "$INIT_SCRIPT" || fail "sysrq-trigger not configured in initramfs panic handler"
 grep -q "reboot -f" "$INIT_SCRIPT" || fail "reboot -f fallback not configured in initramfs panic handler"
-ok "Initramfs die() panic lockout successfully enforced against physical attack"
+bash -c '
+  set -euo pipefail
+  MOCK_LOG=$(mktemp)
+  MOCK_DIR=$(mktemp -d)
+  cleanup_m() { rm -rf -- "$MOCK_LOG" "$MOCK_DIR"; }
+  trap cleanup_m EXIT
+  printf "root=/dev/mmcblk0p1\n" > "$MOCK_DIR/cmdline"
+  reboot() { echo "CALLED_REBOOT" >> "$MOCK_LOG"; return 1; }
+  busybox() { [ "${1:-}" = "reboot" ] && echo "CALLED_BB_REBOOT" >> "$MOCK_LOG"; return 1; }
+  poweroff() { return 1; }
+  sleep() { :; }
+  log() { :; }
+  # Test the real die() from os/initramfs/init with /proc/cmdline overridden cleanly
+  DIE_SRC=$(sed -n "/^die() {/,/^}/p" "$1" | sed "s|/proc/cmdline|$MOCK_DIR/cmdline|g; s|/proc/sys/kernel/sysrq|$MOCK_DIR/sysrq|g; s|/proc/sysrq-trigger|$MOCK_DIR/trigger|g")
+  eval "$DIE_SRC"
+  rc=0
+  ( die "tamper test" ) || rc=$?
+  [ "$rc" -ne 0 ] && grep -q "CALLED_REBOOT" "$MOCK_LOG" && ! grep -q "exec sh" "$MOCK_LOG"
+' _ "$INIT_SCRIPT" || fail "Behavioral die() panic lockout failed"
+ok "Initramfs die() panic lockout verified behaviorally against unauthorized debug shell"
 
 # Test 2: Debug Mode Conditional Gating
 say "Test 2: Verify lrd.debug=1 parameter gating"

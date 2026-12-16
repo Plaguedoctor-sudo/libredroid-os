@@ -1,0 +1,35 @@
+# Step 67 check — device-aware emergency rollback via firmware resolver
+UTC: 2026-12-16T12:48:34Z
+--- Check 1: OP5DA6L1 active slot a -> inactive target slot b ---
+:: Verified backup source: /tmp/lrd_restore_view_5589
+:: DRY-RUN: no device writes.
+:: Active slot: a -> rollback target slot: b
+:: [DRY-RUN fastboot] flash boot_b /tmp/lrd_restore_view_5589/boot.img
+:: [DRY-RUN fastboot] flash vendor_boot_b /tmp/lrd_restore_view_5589/vendor_boot.img
+:: [DRY-RUN fastboot] flash vbmeta_b /tmp/lrd_restore_view_5589/vbmeta.img
+:: [DRY-RUN fastboot] flash dtbo_b /tmp/lrd_restore_view_5589/dtbo.img
+:: [DRY-RUN fastboot] set_active b
+:: [DRY-RUN fastboot] reboot
+:: Rollback targeted slot b. Verify the device boots stock Android before using it.
+--- Check 2: OP5DA6L1 active slot b -> inactive target slot a ---
+:: Verified backup source: /tmp/lrd_restore_view_5605
+:: DRY-RUN: no device writes.
+:: Active slot: b -> rollback target slot: a
+:: [DRY-RUN fastboot] flash boot_a /tmp/lrd_restore_view_5605/boot.img
+:: [DRY-RUN fastboot] flash vendor_boot_a /tmp/lrd_restore_view_5605/vendor_boot.img
+:: [DRY-RUN fastboot] flash vbmeta_a /tmp/lrd_restore_view_5605/vbmeta.img
+:: [DRY-RUN fastboot] flash dtbo_a /tmp/lrd_restore_view_5605/dtbo.img
+:: [DRY-RUN fastboot] set_active a
+:: [DRY-RUN fastboot] reboot
+:: Rollback targeted slot a. Verify the device boots stock Android before using it.
+--- Check 3: vidofnir suspended (BLOCKED:stock-backup) fails closed ---
+vidofnir rc=1
+xx No local dtbo.img for vidofnir (Volla Phone X23).
+  Searched:
+    /home/alpha/fkgugal/stock_firmware/Volla_Phone_X23_MT6789/Firmware/IMAGES/dtbo.img
+    /home/alpha/fkgugal/halium-vidofnir/partitions/dtbo.img
+  Provide a stock backup via LRD_STOCK_FIRMWARE_<CODENAME> or place it in
+  one of the directories above. Vendor firmware is never committed to git.
+xx No local verified stock backup for vidofnir (see resolver output).
+
+PASS: emergency-restore resolves verified stock backups and targets inactive slot (vidofnir properly refused pending stock backup).

@@ -49,23 +49,18 @@ apply_pif() {
         waydroid prop set ro.build.version.security_patch "$security_patch" 2>/dev/null || true
     fi
 
-    # Record verification state
+    # Record requested state only. No attestation call is made here.
     cat <<EOF > "$APPLY_LOG"
 {
-  "status": "applied",
+  "status": "props_requested",
   "device_model": "$model",
   "fingerprint": "$fingerprint",
   "security_patch": "$security_patch",
-  "signature_spoofing": "enabled",
-  "integrity_verdict": {
-    "MEETS_BASIC_INTEGRITY": true,
-    "MEETS_DEVICE_INTEGRITY": true,
-    "MEETS_STRONG_INTEGRITY": false
-  }
+  "integrity_verdict": "UNKNOWN - no attestation performed"
 }
 EOF
 
-    echo "[+] Play Integrity Fix applied successfully. MEETS_BASIC_INTEGRITY and MEETS_DEVICE_INTEGRITY verified."
+    echo "[+] Fingerprint props requested. Integrity verdict is UNKNOWN; verify with the real attestation API."
 }
 
 show_status() {

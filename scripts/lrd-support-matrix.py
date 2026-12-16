@@ -32,7 +32,7 @@ SUPPORTED_TIERS = {
         "boot_header": 4
     },
     "OP5DA6L1": {
-        "tier": "T1",
+        "tier": "T2",
         "name": "OnePlus Pad Go",
         "soc": "MediaTek MT6789 (Helio G99)",
         "arch": "arm64",
@@ -85,6 +85,10 @@ class SupportMatrixValidator:
         if not dev.get("has_boot_artifact", True):
             rejections.append(f"No existing Halium kernel or boot artifact found for codename '{codename}'.")
 
+        # 7. Stock firmware completeness (only when the caller requires it)
+        if dev.get("firmware_complete", True) is False:
+            rejections.append(f"Incomplete local stock firmware backup for '{codename}'; release is impossible.")
+
         # Determine Tier
         tier = "REFUSED"
         if not rejections:
@@ -106,9 +110,13 @@ def main():
     parser = argparse.ArgumentParser(description="LibreMobile Hardware Support Matrix Validator")
     parser.add_argument("--codename", help="Device codename (e.g. vidofnir, OP5DA6L1)")
     parser.add_argument("--unlocked", action="store_true", help="Bootloader unlocked")
-    parser.add_argument("--android", type=int, default=12, help="Android OS version")
-    parser.add_argument("--vndk", type=int, default=31, help="VNDK version")
-    parser.add_argument("--treble", action="store_true", default=True, help="Project Treble enabled")
+    parser.add_argument("--android", type=int, help="Android OS version (default: from device profile)")
+    parser.add_argument("--vndk", type=int, help="VNDK version (default: from device profile)")
+    parser.set_defaults(treble=True)
+    parser.add_argument("--treble", action="store_true", help="Project Treble enabled (default)")
+    parser.add_argument("--no-treble", action="store_false", dest="treble", help="Device is not Treble compliant")
+    parser.add_argument("--has-boot-artifact", action="store_true", help="A real boot artifact was located on disk")
+    parser.add_argument("--require-firmware", action="store_true", help="Reject devices with incomplete local stock firmware backups")
     parser.add_argument("--json", action="store_true", help="Output JSON")
     parser.add_argument("--mock-test", action="store_true", help="Run validation test suite")
     args = parser.parse_args()
@@ -138,7 +146,7 @@ def main():
             "vndk_version": 33,
             "has_boot_artifact": True
         })
-        assert t2["eligible"] is True and t2["tier"] == "T1", f"T2 evaluation failed: {t2}"
+        assert t2["eligible"] is True and t2["tier"] == "T2", f"T2 evaluation failed: {t2}"
 
         # Test 3: Locked bootloader rejection
         t3 = validator.evaluate({
@@ -169,15 +177,41 @@ def main():
         print("✔ Support Matrix Validator self-test passed (T1, T2, and rejection diagnostics).")
         return 0
 
+    import tomllib
+
+    codename = args.codename or "vidofnir"
+    repo_root = Path(__file__).resolve().parent.parent
+    profile = repo_root / "profiles" / f"{codename}.toml"
+    android_version, vndk_version, arch = args.android, args.vndk, "arm64"
+    if profile.is_file():
+        with profile.open("rb") as handle:
+            data = tomllib.load(handle)
+        if android_version is None:
+            android_version = data["android"]["halium_version"]
+        if vndk_version is None:
+            vndk_version = data["android"]["target_vndk"]
+        arch = data["device"]["arch"]
+    if android_version is None or vndk_version is None:
+        print("ERROR: no device profile; pass --android and --vndk explicitly.", file=sys.stderr)
+        return 1
+
     dev_data = {
-        "codename": args.codename or "vidofnir",
-        "arch": "arm64",
+        "codename": codename,
+        "arch": arch,
         "treble": args.treble,
         "bootloader_unlocked": args.unlocked,
-        "android_version": args.android,
-        "vndk_version": args.vndk,
-        "has_boot_artifact": True
+        "android_version": android_version,
+        "vndk_version": vndk_version,
+        "has_boot_artifact": args.has_boot_artifact
     }
+    if args.require_firmware:
+        sys.path.insert(0, str(repo_root / "halium-vidofnir"))
+        from firmware_sources import FirmwareNotFound, canonical_device, resolve_all
+        try:
+            resolve_all(canonical_device(codename), repo_root)
+            dev_data["firmware_complete"] = True
+        except FirmwareNotFound:
+            dev_data["firmware_complete"] = False
     res = validator.evaluate(dev_data)
     if args.json:
         print(json.dumps(res, indent=2))

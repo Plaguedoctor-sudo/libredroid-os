@@ -1,0 +1,29 @@
+--- signed artifacts ---
+signed release-manifest.json
+signed SHA256SUMS.txt
+signed verity-table.json
+signed build-manifest.json
+signed libremobile-1.0-rc-OP5DA6L1.tar.xz
+signed libremobile-1.0-rc-vidofnir.tar.xz
+signed boot-OP5DA6L1-libremobile.img
+signed boot-vidofnir-libremobile.img
+signed libremobile-arm64-generic.img
+signed libremobile-arm64-generic.verity.img
+signed vendor_boot-OP5DA6L1-libremobile.img
+signed vendor_boot-vidofnir-libremobile.img
+--- verification ---
+OK release-manifest.json
+OK SHA256SUMS.txt
+OK verity-table.json
+OK build-manifest.json
+OK libremobile-1.0-rc-OP5DA6L1.tar.xz
+OK libremobile-1.0-rc-vidofnir.tar.xz
+OK boot-OP5DA6L1-libremobile.img
+OK boot-vidofnir-libremobile.img
+OK libremobile-arm64-generic.img
+OK libremobile-arm64-generic.verity.img
+OK vendor_boot-OP5DA6L1-libremobile.img
+OK vendor_boot-vidofnir-libremobile.img
+--- unsigned images ---
+--- sig count ---
+12

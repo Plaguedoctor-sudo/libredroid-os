@@ -40,7 +40,7 @@ LibreDroid OS is an independent, non-telemetric, zero-trust operating system des
 ### 1. OS Foundation & Lifecycle Strategy (ADR 0004)
 - **v0.1 Release Baseline:** Built on **Debian Trixie (`amd64`, snapshot `20251101T000000Z`) + glibc + systemd**. The working userland combines Cage Wayland kiosk, Chromium kiosk, and Node.js (`server.js`) bridging the React UI shell.
 - **v1.0 Architecture Target:** Independent **musl libc + dinit supervisor + toybox + native Wayland shell (Slint/Rust)** ecosystem.
-- **Blob Tiering:** Essential proprietary microcode and wireless firmware (`intel-microcode`, `firmware-iwlwifi`) are strictly itemized in [`docs/BLOBS.md`](file:///home/user/libredroid-os/docs/BLOBS.md) and quarantined to passive binary storage.
+- **Blob Tiering:** Essential proprietary microcode and wireless firmware (`intel-microcode`, `firmware-iwlwifi`) are strictly itemized in [`docs/BLOBS.md`](docs/BLOBS.md) and quarantined to passive binary storage.
 - **Build Infrastructure:** Full rootfs generation via `mmdebstrap` with verified package integrity, removing reliance on host-provided kernels or ephemeral overlays.
 
 ### 2. Multi-Domain Security Architecture

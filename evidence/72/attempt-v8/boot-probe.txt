@@ -1,0 +1,92 @@
+=== LIBREMOBILE OP5DA6L1 BOOT PROBE ===
+/run/lrd/boot-probe.sh: 8: uname: not found
+--- /run/lrd/boot.json ---
+--- /run/lrd/verity.json ---
+--- dmsetup status ---
+lrdroot-b: 0 4194304 verity V
+lrdroot-b: 0 4194304 verity 1 7:0 7:8 4096 4096 524288 1 sha256 3efcf372373a12391aea33a2f2dbe9ab254eaa32231fe3c4140fe628622091c9 3f3b4313e71a7e1cbfbc359314fc3de3
+--- udc & usb0 ---
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+dummy0           DOWN           
+ifb0             DOWN           
+ifb1             DOWN           
+tunl0@NONE       DOWN           
+gre0@NONE        DOWN           
+gretap0@NONE     DOWN           
+erspan0@NONE     DOWN           
+ip_vti0@NONE     DOWN           
+ip6_vti0@NONE    DOWN           
+sit0@NONE        DOWN           
+ip6tnl0@NONE     DOWN           
+ip6gre0@NONE     DOWN           
+usb0             UP             10.42.0.2/24 fe80::11:22ff:fe33:4455/64 
+--- lsmod ---
+--- /proc/mounts ---
+--- /run/libredroid/profile.env ---
+--- systemctl status ---
+starting
+  UNIT                LOAD   ACTIVE SUB    DESCRIPTION
+● lrd-cgroup.service  loaded failed failed LibreDroid cgroup v2 Slice & Daemon Resource Limits
+● lrd-profile.service loaded failed failed LibreDroid Profile Application Service
+
+LOAD   = Reflects whether the unit definition was properly loaded.
+ACTIVE = The high-level unit activation state, i.e. generalization of SUB.
+SUB    = The low-level unit activation state, values depend on unit type.
+2 loaded units listed.
+  -.mount                                                           loaded active mounted   Root Mount
+  run-credentials-systemd\x2dsysctl.service.mount                   loaded active mounted   /run/credentials/systemd-sysctl.service
+  run-credentials-systemd\x2dsysusers.service.mount                 loaded active mounted   /run/credentials/systemd-sysusers.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup.service.mount        loaded active mounted   /run/credentials/systemd-tmpfiles-setup.service
+  run-credentials-systemd\x2dtmpfiles\x2dsetup\x2ddev.service.mount loaded active mounted   /run/credentials/systemd-tmpfiles-setup-dev.service
+  sys-fs-fuse-connections.mount                                     loaded active mounted   FUSE Control File System
+  sys-kernel-config.mount                                           loaded active mounted   Kernel Configuration File System
+  sys-kernel-debug.mount                                            loaded active mounted   Kernel Debug File System
+  sys-kernel-tracing.mount                                          loaded active mounted   Kernel Trace File System
+  tmp.mount                                                         loaded active mounted   /tmp
+  userdata.mount                                                    loaded active mounted   /userdata
+  systemd-ask-password-console.path                                 loaded active waiting   Dispatch Password Requests to Console Directory Watch
+  systemd-ask-password-wall.path                                    loaded active waiting   Forward Password Requests to Wall Directory Watch
+  init.scope                                                        loaded active running   System and Service Manager
+  dbus.service                                                      loaded active running   D-Bus System Message Bus
+  lrd-probe-httpd.service                                           loaded active running   LibreMobile Read-Only Boot Probe HTTP Responder
+  lrd-usb-gadget.service                                            loaded active exited    LibreMobile USB Gadget (CDC-ECM + CDC-ACM)
+  systemd-journal-flush.service                                     loaded active exited    Flush Journal to Persistent Storage
+  systemd-journald.service                                          loaded active running   Journal Service
+  systemd-logind.service                                            loaded active running   User Login Management
+  systemd-modules-load.service                                      loaded active exited    Load Kernel Modules
+  systemd-random-seed.service                                       loaded active exited    Load/Save Random Seed
+  systemd-sysctl.service                                            loaded active exited    Apply Kernel Variables
+  systemd-sysusers.service                                          loaded active exited    Create System Users
+  systemd-tmpfiles-setup-dev.service                                loaded active exited    Create Static Device Nodes in /dev
+  systemd-tmpfiles-setup.service                                    loaded active exited    Create Volatile Files and Directories
+  systemd-udev-trigger.service                                      loaded active exited    Coldplug All udev Devices
+  systemd-udevd.service                                             loaded active running   Rule-based Manager for Device Events and Files
+  systemd-update-utmp.service                                       loaded active exited    Record System Boot/Shutdown in UTMP
+  systemd-user-sessions.service                                     loaded active exited    Permit User Sessions
+  -.slice                                                           loaded active active    Root Slice
+  lrd.slice                                                         loaded active active    LibreDroid services
+  system-modprobe.slice                                             loaded active active    Slice /system/modprobe
+  system.slice                                                      loaded active active    System Slice
+  user.slice                                                        loaded active active    User and Session Slice
+  dbus.socket                                                       loaded active running   D-Bus System Message Bus Socket
+  systemd-initctl.socket                                            loaded active listening initctl Compatibility Named Pipe
+  systemd-journald-audit.socket                                     loaded active running   Journal Audit Socket
+  systemd-journald-dev-log.socket                                   loaded active running   Journal Socket (/dev/log)
+  systemd-journald.socket                                           loaded active running   Journal Socket
+  systemd-udevd-control.socket                                      loaded active running   udev Control Socket
+  systemd-udevd-kernel.socket                                       loaded active running   udev Kernel Socket
+  basic.target                                                      loaded active active    Basic System
+  cryptsetup.target                                                 loaded active active    Local Encrypted Volumes
+  getty.target                                                      loaded active active    Login Prompts
+  integritysetup.target                                             loaded active active    Local Integrity Protected Volumes
+  local-fs.target                                                   loaded active active    Local File Systems
+  network-pre.target                                                loaded active active    Preparation for Network
+  paths.target                                                      loaded active active    Path Units
+  slices.target                                                     loaded active active    Slice Units
+  sockets.target                                                    loaded active active    Socket Units
+  swap.target                                                       loaded active active    Swaps
+  sysinit.target                                                    loaded active active    System Initialization
+  timers.target                                                     loaded active active    Timer Units
+  veritysetup.target                                                loaded active active    Local Verity Protected Volumes
+  systemd-tmpfiles-clean.timer                                      loaded active waiting   Daily Cleanup of Temporary Directories
+=== END BOOT PROBE ===

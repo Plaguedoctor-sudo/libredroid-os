@@ -1,0 +1,6 @@
+--- sign log ---
+signed release-manifest.json
+--- verify log ---
+OK release-manifest.json
+--- direct gpg verify ---
+gpg: Good signature from "LibreMobile Release <release@libremobile.invalid>" [ultimate]

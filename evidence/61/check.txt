@@ -1,0 +1,27 @@
+# Step 61 check — OTA client verifies detached signatures and rejects attacker-signed payloads
+UTC: 2026-12-16T12:48:24Z
+--- Test 1: unsigned OTA manifest/payload rejected ---
+unsigned rc=1 ([1;31mxx[0m missing trusted signature or pinned verification key for manifest lrd-update_1.2.0.json (fail closed))
+--- Test 2: attacker-signed OTA manifest rejected ---
+attacker-manifest rc=1 ([1;31mxx[0m RSA signature INVALID for manifest lrd-update_1.2.0.json)
+--- Test 3: validly signed manifest + attacker-signed rootfs payload rejected before staging ---
+attacker-payload rc=1 ([1;36m::[0m verifying OTA manifest and payload signatures + checksums
+[1;36m::[0m RSA signature OK: manifest lrd-update_1.2.0.json
+[1;31mxx[0m RSA signature INVALID for rootfs lrd-rootfs_1.2.0.raw)
+--- Test 4: fully signed OTA accepted and staged to slot b ---
+[1;36m::[0m verifying OTA manifest and payload signatures + checksums
+[1;36m::[0m RSA signature OK: manifest lrd-update_1.2.0.json
+[1;36m::[0m RSA signature OK: rootfs lrd-rootfs_1.2.0.raw
+[1;36m::[0m RSA signature OK: boot lrd-boot_1.2.0.img
+lrd-rootfs_1.2.0.raw: OK
+lrd-boot_1.2.0.img: OK
+[1;36m::[0m downloaded and signature verified: 1.2.0
+[1;36m::[0m verifying signatures before staging 1.2.0 to inactive slot b (active: a)
+[1;36m::[0m RSA signature OK: manifest lrd-update_1.2.0.json
+[1;36m::[0m RSA signature OK: rootfs lrd-rootfs_1.2.0.raw
+[1;36m::[0m RSA signature OK: boot lrd-boot_1.2.0.img
+lrd-rootfs_1.2.0.raw: OK
+lrd-boot_1.2.0.img: OK
+[1;36m::[0m update 1.2.0 verified and staged atomically into slot b. Run 'lrd-update apply' to arm and reboot.
+
+PASS: unsigned and attacker-signed OTAs rejected; validly signed OTA accepted and staged.

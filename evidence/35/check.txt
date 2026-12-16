@@ -1,0 +1,30 @@
+# Step 35 check — no fabricated boot state (re-verified 2026-11-30)
+UTC: 2026-11-30T06:24:00Z
+
+$ grep -rn "setprop ro.boot.flash.locked 1" --exclude=PRODUCTION_TODO.md --exclude-dir=evidence --exclude-dir=node_modules --exclude-dir=.git .
+(no matches)
+
+$ grep -rnE "ro.boot.(flash.locked|verifiedbootstate|veritymode)=" android/ installer/ src/ os/
+(no fabricated assignments)
+
+$ read-only property probes still present (allowed)
+src/platform/remedies.ts
+installer/flash-hardened-gsi.sh
+os/adapt/lib/probe-device.sh
+
+$ broken build input repaired
+public/libredroid-x86_64-0.1.0.iso -> ../out/libredroid-x86_64-0.1.0.iso
+
+$ bash android/treble/build-treble-gsi.sh
+exit=0
+
+$ bash android/adaptation/treble/build-treble-gsi.sh
+exit=0
+
+$ grep -rl "ro.boot.flash.locked=1\|ro.boot.verifiedbootstate=green\|ro.boot.veritymode=enforcing" android/treble/output android/adaptation/treble/output
+(no matches)
+
+$ grep -ac "ro.boot.flash.locked=1" APPLICATION_CODE_FOR_AI.md
+0
+
+VERDICT: source, generated docs and rebuilt images contain no fabricated boot state.

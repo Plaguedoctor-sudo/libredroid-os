@@ -1,0 +1,11 @@
+# Phase 0.4 checker regression test
+$ mv evidence/08/check.txt /tmp/ && bash scripts/check-step.sh 08
+FAIL: step 08 has no non-empty evidence/08/check.txt
+exit=1 (expected non-zero)
+
+$ restore check.txt; bash scripts/check-step.sh 08
+PASS: step 08 has evidence and is marked DONE (no dedicated checker)
+exit=0 (expected 0)
+
+VERDICT: checker detects missing/invalid evidence
+empty-file exit=1 (expected non-zero)

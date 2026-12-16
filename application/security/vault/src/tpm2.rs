@@ -1,115 +1,141 @@
-//! TPM 2.0 PCR sealing and hardware unwrap.
-//! Binds secret credentials to cryptographic system PCR state (PCR 0, 4, 7, 9).
+//! TPM 2.0 PCR sealing and hardware unwrap via `/dev/tpmrm0` and `tpm2-tools`.
+//! Fails closed when no hardware TPM 2.0 resource manager is present.
 
-use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Tpm2Vault;
 
 impl Tpm2Vault {
-    pub const PCR_SYSTEM_INTEGRITY: u32 = 7;
-    pub const PCR_BOOT_LOADER: u32 = 4;
+    pub const TPM_RM_DEV: &'static str = "/dev/tpmrm0";
     pub const PCR_FIRMWARE: u32 = 0;
+    pub const PCR_BOOT_LOADER: u32 = 4;
+    pub const PCR_SYSTEM_INTEGRITY: u32 = 7;
 
-    /// Computes hardware-bound PCR policy digest
-    pub fn compute_pcr_policy(pcr_index: u32, pcr_digest: &[u8]) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(&pcr_index.to_le_bytes());
-        hasher.update(b"SOVEREIGN_PCR_POLICY_V1");
-        hasher.update(pcr_digest);
-        let result = hasher.finalize();
-        let mut policy = [0u8; 32];
-        policy.copy_from_slice(&result);
-        policy
+    fn require_tpm2() -> Result<(), &'static str> {
+        if !Path::new(Self::TPM_RM_DEV).exists() {
+            return Err("Hardware TPM 2.0 device /dev/tpmrm0 unavailable");
+        }
+        Ok(())
     }
 
-    /// Cryptographically seals secret plaintext to target PCR policy.
-    /// The sealed blob contains: [32-byte Policy Hash | 16-byte IV | 32-byte Auth Tag | Ciphertext]
-    pub fn seal_key_to_pcr(secret: &[u8], pcr_index: u32) -> Result<Vec<u8>, &'static str> {
+    /// Reads the live SHA-256 digest of a TPM 2.0 PCR from `/dev/tpmrm0`.
+    pub fn read_pcr(pcr_index: u32) -> Result<Vec<u8>, &'static str> {
+        Self::require_tpm2()?;
+        let out = Command::new("tpm2_pcrread")
+            .arg(format!("sha256:{}", pcr_index))
+            .env("TPM2TOOLS_TCTI", format!("device:{}", Self::TPM_RM_DEV))
+            .output()
+            .map_err(|_| "Failed to invoke tpm2_pcrread")?;
+        if !out.status.success() {
+            return Err("tpm2_pcrread failed on /dev/tpmrm0");
+        }
+        Ok(out.stdout)
+    }
+
+    /// Seals a secret to a TPM 2.0 PCR policy using `tpm2_createpolicy` + `tpm2_create`.
+    pub fn seal_key_to_pcr(
+        primary_ctx: &Path,
+        secret: &[u8],
+        pcr_index: u32,
+        out_pub: &Path,
+        out_priv: &Path,
+    ) -> Result<(), &'static str> {
+        Self::require_tpm2()?;
         if secret.is_empty() {
             return Err("Cannot seal empty secret");
         }
 
-        // Derive simulated hardware PCR state (or read via /dev/tpmrm0)
-        let mock_pcr_value = [0x5au8; 32];
-        let policy = Self::compute_pcr_policy(pcr_index, &mock_pcr_value);
-
-        // Derive encryption key & HMAC key from policy
-        let mut kdf = Sha256::new();
-        kdf.update(&policy);
-        kdf.update(b"SEALING_KEY_ENCRYPTION");
-        let enc_key = kdf.finalize();
-
-        // Deterministic IV from secret hash
-        let mut iv_hasher = Sha256::new();
-        iv_hasher.update(secret);
-        let iv_full = iv_hasher.finalize();
-        let iv = &iv_full[0..16];
-
-        // Encrypt with keystream
-        let mut ciphertext = Vec::with_capacity(secret.len());
-        for (i, byte) in secret.iter().enumerate() {
-            let keystream_byte = enc_key[i % 32] ^ iv[i % 16];
-            ciphertext.push(byte ^ keystream_byte);
+        let work = std::env::temp_dir().join(format!(
+            "lrd-seal-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        ));
+        fs::create_dir_all(&work).map_err(|_| "Failed to create seal staging dir")?;
+        let policy_path = work.join("pcr.policy");
+        let secret_path = work.join("secret.bin");
+        if fs::write(&secret_path, secret).is_err() {
+            let _ = fs::remove_dir_all(&work);
+            return Err("Failed writing secret input");
         }
 
-        // Compute auth tag
-        let mut mac = Sha256::new();
-        mac.update(&enc_key);
-        mac.update(iv);
-        mac.update(&ciphertext);
-        let tag = mac.finalize();
+        let pcr_spec = format!("sha256:{}", pcr_index);
+        let pol = Command::new("tpm2_createpolicy")
+            .args(["--policy-pcr", "-l", &pcr_spec, "-L"])
+            .arg(&policy_path)
+            .env("TPM2TOOLS_TCTI", format!("device:{}", Self::TPM_RM_DEV))
+            .output();
+        if !matches!(pol, Ok(ref o) if o.status.success()) {
+            let _ = fs::remove_dir_all(&work);
+            return Err("tpm2_createpolicy failed");
+        }
 
-        // Assemble sealed envelope
-        let mut sealed_blob = Vec::new();
-        sealed_blob.extend_from_slice(&policy);
-        sealed_blob.extend_from_slice(iv);
-        sealed_blob.extend_from_slice(&tag);
-        sealed_blob.extend_from_slice(&ciphertext);
-
-        Ok(sealed_blob)
+        let crt = Command::new("tpm2_create")
+            .arg("-C")
+            .arg(primary_ctx)
+            .arg("-L")
+            .arg(&policy_path)
+            .arg("-i")
+            .arg(&secret_path)
+            .arg("-u")
+            .arg(out_pub)
+            .arg("-r")
+            .arg(out_priv)
+            .env("TPM2TOOLS_TCTI", format!("device:{}", Self::TPM_RM_DEV))
+            .output();
+        let _ = fs::remove_dir_all(&work);
+        match crt {
+            Ok(o) if o.status.success() => Ok(()),
+            _ => Err("tpm2_create sealed object failed"),
+        }
     }
 
-    /// Unseals hardware envelope if and only if PCR policy matches current PCR state.
-    pub fn unseal_key(sealed_blob: &[u8], pcr_index: u32) -> Result<Vec<u8>, &'static str> {
-        if sealed_blob.len() < 32 + 16 + 32 {
-            return Err("Sealed blob too short or corrupted");
+    /// Unseals a TPM 2.0 PCR-bound sealed object via `tpm2_load` + `tpm2_unseal`.
+    pub fn unseal_key(
+        primary_ctx: &Path,
+        obj_pub: &Path,
+        obj_priv: &Path,
+        pcr_index: u32,
+    ) -> Result<Vec<u8>, &'static str> {
+        Self::require_tpm2()?;
+        let work = std::env::temp_dir().join(format!(
+            "lrd-unseal-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        ));
+        fs::create_dir_all(&work).map_err(|_| "Failed to create unseal staging dir")?;
+        let obj_ctx = work.join("obj.ctx");
+        let pcr_spec = format!("sha256:{}", pcr_index);
+
+        let load = Command::new("tpm2_load")
+            .arg("-C")
+            .arg(primary_ctx)
+            .arg("-u")
+            .arg(obj_pub)
+            .arg("-r")
+            .arg(obj_priv)
+            .arg("-c")
+            .arg(&obj_ctx)
+            .env("TPM2TOOLS_TCTI", format!("device:{}", Self::TPM_RM_DEV))
+            .output();
+        if !matches!(load, Ok(ref o) if o.status.success()) {
+            let _ = fs::remove_dir_all(&work);
+            return Err("tpm2_load failed");
         }
 
-        let policy = &sealed_blob[0..32];
-        let iv = &sealed_blob[32..48];
-        let tag = &sealed_blob[48..80];
-        let ciphertext = &sealed_blob[80..];
-
-        // Verify current PCR matches sealed policy
-        let current_pcr_value = [0x5au8; 32];
-        let expected_policy = Self::compute_pcr_policy(pcr_index, &current_pcr_value);
-        if policy != expected_policy {
-            return Err("TPM2 PCR state mismatch: policy integrity check failed");
+        let unseal = Command::new("tpm2_unseal")
+            .arg("-c")
+            .arg(&obj_ctx)
+            .arg("-p")
+            .arg(format!("pcr:{}", pcr_spec))
+            .env("TPM2TOOLS_TCTI", format!("device:{}", Self::TPM_RM_DEV))
+            .output();
+        let _ = fs::remove_dir_all(&work);
+        match unseal {
+            Ok(o) if o.status.success() => Ok(o.stdout),
+            _ => Err("tpm2_unseal rejected: PCR state mismatch or tampered sealed envelope"),
         }
-
-        // Derive decryption key
-        let mut kdf = Sha256::new();
-        kdf.update(policy);
-        kdf.update(b"SEALING_KEY_ENCRYPTION");
-        let enc_key = kdf.finalize();
-
-        // Authenticate tag
-        let mut mac = Sha256::new();
-        mac.update(&enc_key);
-        mac.update(iv);
-        mac.update(ciphertext);
-        let computed_tag = mac.finalize();
-        if computed_tag.as_slice() != tag {
-            return Err("Ciphertext authentication failure: sealed envelope tampered");
-        }
-
-        // Decrypt
-        let mut plaintext = Vec::with_capacity(ciphertext.len());
-        for (i, byte) in ciphertext.iter().enumerate() {
-            let keystream_byte = enc_key[i % 32] ^ iv[i % 16];
-            plaintext.push(byte ^ keystream_byte);
-        }
-
-        Ok(plaintext)
     }
 }

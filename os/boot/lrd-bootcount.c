@@ -91,12 +91,19 @@ static int write_ctrl(int fd, struct bootloader_control *c) {
     return 0;
 }
 
+static void set_slot_suffix_bytes(struct bootloader_control *c, int idx) {
+    memset(c->slot_suffix, 0, sizeof(c->slot_suffix));
+    c->slot_suffix[0] = '_';
+    c->slot_suffix[1] = (uint8_t)('a' + idx);
+}
+
 static void init_ctrl(struct bootloader_control *c) {
     memset(c, 0, sizeof *c);
     memcpy(c->magic, BOOT_CTRL_MAGIC, 4);
     c->version = BOOT_CTRL_VERSION;
     c->nb_slot = 2;
     c->recovery_tries_remaining = 3;
+    set_slot_suffix_bytes(c, 0);
     /* Fresh block: all existing slots marked successful */
     for (int i = 0; i < MAX_SLOTS; i++) {
         c->success[i] = 1;
@@ -140,7 +147,37 @@ static const char *cur_slot(void) {
     return "_a";
 }
 
-static int open_or_create_store(void) {
+static int is_mobile_target(int require_misc_flag) {
+    if (require_misc_flag) return 1;
+#ifdef LRD_TARGET_MOBILE
+    return 1;
+#endif
+    const char *env_mob = getenv("LRD_TARGET_MOBILE");
+    if (env_mob && strcmp(env_mob, "1") == 0) return 1;
+    const char *env_req = getenv("LRD_REQUIRE_MISC");
+    if (env_req && strcmp(env_req, "1") == 0) return 1;
+
+    FILE *f = fopen("/proc/cmdline", "r");
+    if (f) {
+        char line[1024];
+        if (fgets(line, sizeof line, f)) {
+            if (strstr(line, "androidboot.slot_suffix=") != NULL) {
+                fclose(f);
+                return 1;
+            }
+        }
+        fclose(f);
+    }
+    if (access("/dev/block/by-name/boot_a", F_OK) == 0 ||
+        access("/dev/block/by-name/system_a", F_OK) == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+static const char *g_store_backend = "unknown";
+
+static int open_or_create_store(int require_misc_flag) {
     const char *env_path = getenv("LRD_MISC");
     if (env_path && *env_path) {
         int fd = open(env_path, O_RDWR | O_SYNC | O_CREAT, 0600);
@@ -149,6 +186,7 @@ static int open_or_create_store(void) {
             if (fstat(fd, &st) == 0 && st.st_size < (BOOT_CTRL_OFF + BOOT_CTRL_LEN)) {
                 if (ftruncate(fd, BOOT_CTRL_OFF + BOOT_CTRL_LEN) < 0) { /* ignore */ }
             }
+            g_store_backend = "misc";
             return fd;
         }
         fprintf(stderr, "lrd-bootcount: cannot open LRD_MISC '%s': %s\n", env_path, strerror(errno));
@@ -158,16 +196,28 @@ static int open_or_create_store(void) {
     /* Check Android misc partition */
     if (access(MISC_DEV, F_OK) == 0) {
         int fd = open(MISC_DEV, O_RDWR | O_SYNC);
-        if (fd >= 0) return fd;
+        if (fd >= 0) {
+            g_store_backend = "misc";
+            return fd;
+        }
+        fprintf(stderr, "lrd-bootcount: cannot open %s: %s\n", MISC_DEV, strerror(errno));
+        return -1;
     }
 
-    /* Fallback to /var/lib/lrd/bootloader_control */
+    if (is_mobile_target(require_misc_flag)) {
+        fprintf(stderr, "lrd-bootcount: mobile/strict target requires %s; refusing /var/lib/lrd fallback\n", MISC_DEV);
+        return -1;
+    }
+
+    /* Non-mobile UEFI/x86_64 fallback store */
     mkdir("/var/lib/lrd", 0755);
     int fd = open(FILE_STORE_VAR, O_RDWR | O_SYNC | O_CREAT, 0600);
-    if (fd < 0) {
-        /* Fallback to /run/lrd/bootloader_control */
+    if (fd >= 0) {
+        g_store_backend = "file_var";
+    } else {
         mkdir("/run/lrd", 0755);
         fd = open(FILE_STORE_RUN, O_RDWR | O_SYNC | O_CREAT, 0600);
+        if (fd >= 0) g_store_backend = "file_run";
     }
 
     if (fd >= 0) {
@@ -184,7 +234,19 @@ static int open_or_create_store(void) {
 
 int main(int argc, char **argv) {
     crc_init();
-    int fd = open_or_create_store();
+    int require_misc_flag = 0;
+    int json_mode = 0;
+    const char *cmd = "--status";
+    const char *pos[4] = {NULL, NULL, NULL, NULL};
+    int npos = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--json") == 0) json_mode = 1;
+        else if (strcmp(argv[i], "--require-misc") == 0) require_misc_flag = 1;
+        else if (npos < 4) pos[npos++] = argv[i];
+    }
+    if (npos > 0) cmd = pos[0];
+
+    int fd = open_or_create_store(require_misc_flag);
     if (fd < 0) return 1;
 
     struct bootloader_control c;
@@ -198,18 +260,15 @@ int main(int argc, char **argv) {
         }
     }
 
-    const char *cmd = argc > 1 ? argv[1] : "--status";
-    int json_mode = 0;
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--json") == 0) json_mode = 1;
-    }
-
-    if (strcmp(cmd, "--status") == 0 || json_mode) {
+    if (strcmp(cmd, "--status") == 0 || (npos == 0 && json_mode)) {
         const char *cur = cur_slot();
         char cur_letter = (cur[0] == '_' && cur[1]) ? cur[1] : cur[0];
+        char suffix[5] = {0};
+        memcpy(suffix, c.slot_suffix, 4);
+        if (suffix[0] != '_') snprintf(suffix, sizeof(suffix), "_%c", cur_letter);
         if (json_mode) {
-            printf("{\"slots\":%d,\"current\":\"%c\",\"recovery_tries\":%d,\"slots_info\":[",
-                   c.nb_slot, cur_letter, c.recovery_tries_remaining);
+            printf("{\"slots\":%d,\"current\":\"%c\",\"slot_suffix\":\"%s\",\"backend\":\"%s\",\"recovery_tries\":%d,\"slots_info\":[",
+                   c.nb_slot, cur_letter, suffix, g_store_backend, c.recovery_tries_remaining);
             for (int i = 0; i < c.nb_slot && i < MAX_SLOTS; i++) {
                 printf("%s{\"slot\":\"%c\",\"success\":%d,\"tries\":%d}",
                        (i > 0 ? "," : ""), 'a' + i, c.success[i], c.tries[i]);
@@ -217,7 +276,7 @@ int main(int argc, char **argv) {
             printf("]}\n");
         } else {
             printf("slots:    %d\n", c.nb_slot);
-            printf("current:  %s\n", cur);
+            printf("current:  %s (misc suffix: %s, backend: %s)\n", cur, suffix, g_store_backend);
             for (int i = 0; i < c.nb_slot && i < MAX_SLOTS; i++) {
                 printf("slot %c:   success=%d tries=%d\n", 'a' + i, c.success[i], c.tries[i]);
             }
@@ -228,18 +287,19 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "--arm") == 0) {
-        const char *s = argc > 2 ? argv[2] : cur_slot();
+        const char *s = npos > 1 ? pos[1] : cur_slot();
         int idx = slot_index(s);
         if (idx < 0 || idx >= c.nb_slot) {
             fprintf(stderr, "lrd-bootcount: invalid slot '%s'\n", s);
             close(fd);
             return 2;
         }
-        int tries = argc > 3 ? atoi(argv[3]) : 3;
+        int tries = npos > 2 ? atoi(pos[2]) : 3;
         if (tries < 1) tries = 1;
         if (tries > 7) tries = 7;
         c.success[idx] = 0;
         c.tries[idx] = (uint8_t)tries;
+        set_slot_suffix_bytes(&c, idx);
         if (write_ctrl(fd, &c) != 0) {
             perror("lrd-bootcount: arm write failed");
             close(fd);
@@ -252,7 +312,7 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "--decrement") == 0) {
-        const char *s = argc > 2 ? argv[2] : cur_slot();
+        const char *s = npos > 1 ? pos[1] : cur_slot();
         int idx = slot_index(s);
         if (idx < 0 || idx >= c.nb_slot) {
             fprintf(stderr, "lrd-bootcount: invalid slot '%s'\n", s);
@@ -264,8 +324,9 @@ int main(int argc, char **argv) {
         }
         int active_idx = idx;
         if (c.tries[idx] == 0 && c.success[idx] == 0) {
-            /* Fallback to alternate slot */
+            /* Fallback to alternate slot and update misc slot_suffix */
             active_idx = (idx == 0) ? 1 : 0;
+            set_slot_suffix_bytes(&c, active_idx);
             printf("slot %c exhausted retry count! Rolling back to slot %c\n",
                    'a' + idx, 'a' + active_idx);
         } else {
@@ -282,7 +343,7 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "--mark-success") == 0) {
-        const char *s = argc > 2 ? argv[2] : cur_slot();
+        const char *s = npos > 1 ? pos[1] : cur_slot();
         int idx = slot_index(s);
         if (idx < 0 || idx >= c.nb_slot) {
             fprintf(stderr, "lrd-bootcount: invalid slot '%s'\n", s);
@@ -291,6 +352,7 @@ int main(int argc, char **argv) {
         }
         c.success[idx] = 1;
         c.tries[idx] = 0;
+        set_slot_suffix_bytes(&c, idx);
         if (write_ctrl(fd, &c) != 0) {
             perror("lrd-bootcount: mark-success write failed");
             close(fd);

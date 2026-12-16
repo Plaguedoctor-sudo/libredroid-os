@@ -1,0 +1,9 @@
+--- fake VALID assertions in os/test ---
+NONE
+count=0
+--- DISABLED markers ---
+os/security/secureboot/lrd-secureboot
+os/security/tpm/lrd-tpm-enroll
+application/security/vault/src/tpm2.rs
+application/security/vault/src/attestation.rs
+application/services/storage/csrc/sap_storage.c

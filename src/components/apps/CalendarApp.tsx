@@ -1,8 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Calendar, ChevronLeft, ChevronRight, Plus, X, Bell,
-  Clock, Cloud, Lock, ArrowLeft, Repeat, Trash2
+  Clock, Cloud, Lock, ArrowLeft, Repeat, Trash2, Settings
 } from 'lucide-react';
+import {
+  fetchCalendarEvents,
+  createCalendarEvent,
+  deleteCalendarEvent,
+  fetchPimConfig,
+  savePimConfig,
+  syncCalDav,
+} from '../../services/hardwareBridgeClient';
 
 interface CalEvent {
   id: string;
@@ -22,14 +30,6 @@ interface Props {
 
 type ViewMode = 'month' | 'week' | 'day';
 
-// @mock
-const INITIAL_EVENTS: CalEvent[] = [
-  { id: '1', title: 'Team Standup', date: '2026-11-14', time: '09:00', duration: 30, color: 'bg-blue-600', reminder: true, repeat: 'daily' },
-  { id: '2', title: 'Dentist Appointment', date: '2026-11-17', time: '14:00', duration: 60, color: 'bg-rose-600', reminder: true, repeat: 'none' },
-  { id: '3', title: 'Grocery Run', date: '2026-11-13', time: '11:00', duration: 45, color: 'bg-emerald-600', reminder: false, repeat: 'weekly' },
-  { id: '4', title: 'Book Club', date: '2026-11-20', time: '19:30', duration: 90, color: 'bg-purple-600', reminder: true, repeat: 'monthly' },
-];
-
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const COLORS = ['bg-blue-600','bg-rose-600','bg-emerald-600','bg-purple-600','bg-amber-600','bg-teal-600'];
@@ -41,15 +41,46 @@ const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.
 export const CalendarApp: React.FC<Props> = ({ onClose }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [events, setEvents] = useState<CalEvent[]>(INITIAL_EVENTS); // @mock
+  const [events, setEvents] = useState<CalEvent[]>([]);
   const [selected, setSelected] = useState<CalEvent | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncDone, setSyncDone] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [showDavConfig, setShowDavConfig] = useState(false);
+  const [caldavUrl, setCaldavUrl] = useState('');
+  const [davUser, setDavUser] = useState('');
+  const [davPass, setDavPass] = useState('');
   const [form, setForm] = useState<Omit<CalEvent,'id'>>({
     title: '', date: fmtDate(today), time: '09:00', duration: 60,
     color: 'bg-blue-600', reminder: true, repeat: 'none', description: ''
   });
+
+  useEffect(() => {
+    fetchCalendarEvents()
+      .then((d) => {
+        if (Array.isArray(d.events)) {
+          setEvents(d.events.map((e: any) => ({
+            id: String(e.id || e.uid),
+            title: e.title || '',
+            date: e.date || (e.startTime ? String(e.startTime).slice(0, 10) : fmtDate(today)),
+            time: e.time || (e.startTime ? String(e.startTime).slice(11, 16) : '09:00'),
+            duration: Number(e.duration || 60),
+            color: e.color || 'bg-blue-600',
+            reminder: Boolean(e.reminder),
+            repeat: e.repeat || 'none',
+            description: e.description || '',
+          })));
+        }
+      })
+      .catch(() => {});
+    fetchPimConfig()
+      .then((cfg) => {
+        if (cfg.caldavUrl) setCaldavUrl(cfg.caldavUrl);
+        if (cfg.username) setDavUser(cfg.username);
+      })
+      .catch(() => {});
+  }, []);
 
   const monthDays = useMemo(() => {
     const year = cursor.getFullYear(), month = cursor.getMonth();
@@ -63,23 +94,63 @@ export const CalendarApp: React.FC<Props> = ({ onClose }) => {
 
   const eventsForDate = (dateStr: string) => events.filter(e => e.date === dateStr);
 
-  const saveEvent = () => {
+  const saveEvent = async () => {
     if (!form.title.trim()) return;
-    setEvents(es => [...es, { ...form, id: Date.now().toString() }]);
-    setShowForm(false);
+    try {
+      const created = await createCalendarEvent(form);
+      setEvents(es => [...es, { ...form, id: created.id || Date.now().toString() }]);
+      setShowForm(false);
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to save event');
+    }
   };
 
-  const deleteEvent = (id: string) => {
-    setEvents(es => es.filter(e => e.id !== id));
-    setSelected(null);
+  const deleteEvent = async (id: string) => {
+    try {
+      await deleteCalendarEvent(id);
+      setEvents(es => es.filter(e => e.id !== id));
+      setSelected(null);
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to delete event');
+    }
   };
 
   const handleSync = async () => {
     setSyncing(true);
-    await new Promise(r => setTimeout(r, 1600)); // @mock CalDAV sync
-    setSyncing(false);
-    setSyncDone(true);
-    setTimeout(() => setSyncDone(false), 3000);
+    setSyncError(null);
+    try {
+      const res = await syncCalDav();
+      if (Array.isArray(res.events)) {
+        setEvents(res.events.map((e: any) => ({
+          id: String(e.id || e.uid),
+          title: e.title || '',
+          date: e.date || fmtDate(today),
+          time: e.time || '09:00',
+          duration: Number(e.duration || 60),
+          color: e.color || 'bg-blue-600',
+          reminder: Boolean(e.reminder),
+          repeat: e.repeat || 'none',
+          description: e.description || '',
+        })));
+      }
+      setSyncDone(true);
+      setTimeout(() => setSyncDone(false), 3000);
+    } catch (e: any) {
+      setSyncError(e?.message || 'CalDAV sync failed');
+      setShowDavConfig(true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const saveDavSettings = async () => {
+    setSyncError(null);
+    try {
+      await savePimConfig({ caldavUrl, username: davUser, password: davPass || undefined });
+      setShowDavConfig(false);
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to save CalDAV config');
+    }
   };
 
   const navigate = (dir: number) => {
@@ -116,13 +187,20 @@ export const CalendarApp: React.FC<Props> = ({ onClose }) => {
         {!showForm && !selected && (
           <>
             <button
+              onClick={() => setShowDavConfig(v => !v)}
+              title="CalDAV Server Settings"
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors"
+            >
+              <Settings size={14} />
+            </button>
+            <button
               onClick={handleSync}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 syncDone ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-300 hover:text-white'
               }`}
             >
               <Cloud size={12} className={syncing ? 'animate-pulse' : ''} />
-              {syncing ? 'Syncing…' : syncDone ? 'Synced' : 'CalDAV'}
+              {syncing ? 'Syncing…' : syncDone ? 'Synced' : 'CalDAV Sync'}
             </button>
             <button
               onClick={() => setShowForm(true)}
@@ -143,11 +221,46 @@ export const CalendarApp: React.FC<Props> = ({ onClose }) => {
         )}
       </div>
 
-      {/* Offline + E2E badge */}
+      {/* Offline + CalDAV badge */}
       <div className="flex items-center gap-2 px-4 py-2 bg-blue-900/20 border-b border-blue-800/30 shrink-0">
         <Lock size={11} className="text-blue-400" />
-        <span className="text-[10px] text-blue-300 font-medium">Offline-first · E2E encrypted · CalDAV sync via Nextcloud</span>
+        <span className="text-[10px] text-blue-300 font-medium">
+          CalDAV calendar · {caldavUrl ? caldavUrl : 'Configure server URL to sync'}
+        </span>
       </div>
+      {syncError && (
+        <div className="px-4 py-1.5 bg-rose-950/60 border-b border-rose-800/40 text-[11px] text-rose-300 shrink-0">
+          {syncError}
+        </div>
+      )}
+      {showDavConfig && !showForm && !selected && (
+        <div className="p-3 bg-neutral-950 border-b border-neutral-800 space-y-2 shrink-0 text-xs">
+          <input
+            className="w-full px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+            placeholder="CalDAV URL (e.g. https://cloud.example/remote.php/dav/calendars/me/personal/)"
+            value={caldavUrl}
+            onChange={e => setCaldavUrl(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <input
+              className="flex-1 px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+              placeholder="Username"
+              value={davUser}
+              onChange={e => setDavUser(e.target.value)}
+            />
+            <input
+              type="password"
+              className="flex-1 px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+              placeholder="App Password"
+              value={davPass}
+              onChange={e => setDavPass(e.target.value)}
+            />
+            <button onClick={saveDavSettings} className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-semibold">
+              Save
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* New Event Form */}
       {showForm && (

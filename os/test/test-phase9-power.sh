@@ -40,6 +40,27 @@ assert_ok "lrd-irq-wake.sh script exists and executable" test -x "$IRQ_WAKE"
 assert_ok "lrd-battery-guardian.sh script exists and executable" test -x "$BATTERY_GUARD"
 assert_ok "lrd-power.service systemd unit exists" test -f "$SERVICE_FILE"
 
+# Fail-closed check without writable power sysfs or LRD_SIMULATE=1
+test_phase9_fail_closed() {
+    local rc=0
+    env -u LRD_SIMULATE "$IRQ_WAKE" setup >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE "$BATTERY_GUARD" set 80 >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    env -u LRD_SIMULATE -u LRD_POWER_SIMULATE "$WAKELOCKD" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 0.3
+    local out
+    out=$("$POWER_CTL" status 2>&1) || true
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    echo "$out" | grep -q 'NO_POWER_SYSFS\|"status":"error"'
+}
+assert_ok "Fail-closed refusal on IRQ wake, battery limit, wakelock without LRD_SIMULATE=1" test_phase9_fail_closed
+
+export LRD_SIMULATE=1
+
 # Test Hardware IRQ Wakeup Sources
 test_irq_wakeup() {
     local setup_out
@@ -65,8 +86,8 @@ test_battery_guardian() {
 assert_ok "Battery Guardian 80% charge threshold limiter (Li-ion longevity protection)" test_battery_guardian
 
 # Start Wake-Lock Daemon
-echo "[*] Spawning lrd-wakelockd test instance..."
-"$WAKELOCKD" &
+echo "[*] Spawning lrd-wakelockd test instance (LRD_SIMULATE=1)..."
+LRD_SIMULATE=1 "$WAKELOCKD" &
 DAEMON_PID=$!
 sleep 0.3
 

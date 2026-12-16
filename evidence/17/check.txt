@@ -1,0 +1,6 @@
+salt=3f3b4313e71a7e1cbfbc359314fc3de3
+root1=b8d23b4061f32cfc8ae3fb5238f0717e37683f5a651fde0568ea2de029687209
+root2=b8d23b4061f32cfc8ae3fb5238f0717e37683f5a651fde0568ea2de029687209
+hash tree identical=yes
+408b03bc37125dee19eff77be05d517ee0802ff4fa816b7b7efd68ac62aaa41f  /tmp/opencode/vh1.img
+408b03bc37125dee19eff77be05d517ee0802ff4fa816b7b7efd68ac62aaa41f  /tmp/opencode/vh2.img

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for lrdd (LibreDroid display/session daemon)
+#include <tunables/global>
+
+profile lrdd /usr/bin/lrdd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/dbus-session-strict>
+  #include <abstractions/wayland>
+  #include <abstractions/fonts>
+
+  owner /run/libredroid/** rw,
+  owner /run/libredroid/  rw,
+
+  /etc/libredroid/** r,
+  /etc/lrd/** r,
+  owner /var/lib/libredroid/** rw,
+
+  /run/libredroid/notify.sock rw,
+  /run/libredroid/bridge.sock r,
+  /run/user/[0-9]*/wayland-* rw,
+  /run/systemd/journal/socket w,
+
+  /dev/dri/** rw,
+  /sys/class/drm/** r,
+  /sys/class/backlight/** rw,
+  /sys/class/power_supply/** r,
+
+  deny network,
+  deny capability sys_admin,
+  deny capability sys_rawio,
+  deny capability sys_ptrace,
+}

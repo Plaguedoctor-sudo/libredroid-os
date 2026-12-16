@@ -110,13 +110,18 @@ int main(void) {
     assert(rc == SAP_VAULT_OK);
     printf("[PASS] Attestation quote verified cryptographically\n");
 
-    /* Negative Tamper Gate #3: Mutated quote nonce or replay */
+    /* Negative Tamper Gate #3: Mutated quote nonce */
     uint8_t bad_nonce[32];
     memcpy(bad_nonce, nonce, 32);
     bad_nonce[0] ^= 0x01;
     rc = sap_vault_verify_quote(&quote, bad_nonce, current_pcr);
     assert(rc != SAP_VAULT_OK);
-    printf("  [PASS] Replayed/altered nonce rejected (rc = %d)\n", rc);
+    printf("  [PASS] Mismatched nonce rejected (rc = %d)\n", rc);
+
+    /* Negative Tamper Gate #4: Replaying a valid quote with already-consumed stale nonce */
+    rc = sap_vault_verify_quote(&quote, nonce, current_pcr);
+    assert(rc == SAP_VAULT_ERR_REPLAY);
+    printf("  [PASS] Stale-nonce quote replay rejected (rc = %d, SAP_VAULT_ERR_REPLAY)\n", rc);
 
     size_t peak_rss = get_peak_rss_kb();
     printf("--> Peak Vault RSS: %zu KB (Budget: <= 4096 KB)\n", peak_rss);

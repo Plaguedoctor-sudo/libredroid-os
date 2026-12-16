@@ -1,0 +1,8 @@
+Proprietary vendor material in shipped artifacts:
+  boot-*.img and vendor_boot-*.img are rebuilt from stock firmware:
+    halium-vidofnir/partitions/{boot,vendor_boot}.img (vidofnir)
+    out-pad-go/stock_boot.img + vendor_boot_a.img (OP5DA6L1)
+  halium-vidofnir/build_halium_boot.py:164-175,278-302 preserves vendor ramdisk/kernel
+  build-manifest records panel driver .ko preserved in vendor_boot
+  release-manifest.json currently claims proprietary_vendor_blobs: 0 (FALSE)
+  scripts/base/arm64-busybox is GPL, not proprietary but unprovenanced (step 09)

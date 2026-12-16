@@ -50,7 +50,28 @@ test_camera_tuning() {
 }
 assert_ok "Libcamera MIPI-CSI2 sensor tuning profiles (IMX & ISOCELL 3A calibration)" test_camera_tuning
 
-# Test lrd-cam listing and synthetic frame capture
+# Fail-closed check without camera/IIO/haptics hardware or LRD_SIMULATE=1
+test_phase8_fail_closed() {
+    local rc=0
+    env -u LRD_SIMULATE -u LRD_CAM_SIMULATE "$CAM_CTL" list >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE "$HAPTICS_CTL" tap >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    env -u LRD_SIMULATE -u LRD_SENSORS_SIMULATE "$SENSORD" >/dev/null 2>&1 &
+    local spid=$!
+    sleep 0.3
+    local sout
+    sout=$("$SENSOR_CTL" status 2>&1) || true
+    kill "$spid" 2>/dev/null || true
+    wait "$spid" 2>/dev/null || true
+    echo "$sout" | grep -q 'NO_IIO_HARDWARE\|"status":"error"'
+}
+assert_ok "Fail-closed refusal on camera, haptics, sensors without LRD_SIMULATE=1" test_phase8_fail_closed
+
+export LRD_SIMULATE=1
+
+# Test lrd-cam listing and synthetic frame capture (explicit LRD_SIMULATE=1)
 test_cam_capture() {
     local list_out
     list_out=$("$CAM_CTL" list)
@@ -64,8 +85,8 @@ test_cam_capture() {
 assert_ok "Camera controller status and frame capture pipeline" test_cam_capture
 
 # Start Sensor Daemon
-echo "[*] Spawning lrd-sensord test instance..."
-"$SENSORD" &
+echo "[*] Spawning lrd-sensord test instance (LRD_SIMULATE=1)..."
+LRD_SIMULATE=1 "$SENSORD" &
 DAEMON_PID=$!
 sleep 0.3
 

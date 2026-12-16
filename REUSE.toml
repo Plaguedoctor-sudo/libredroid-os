@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "LibreDroid OS Contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["halium-*/**", "os/verity/**", "scripts/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "LibreDroid OS Contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["package.json", "package-lock.json", "*.md", "docs/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "LibreDroid OS Contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"

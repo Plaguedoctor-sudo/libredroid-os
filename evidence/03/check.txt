@@ -1,0 +1,6 @@
+--- rc spoofing check ---
+PASS
+--- all source/doc spoof writes ---
+NONE
+--- cloaking claims ---
+./PRODUCTION_TODO.md:35:- **Check:** `! grep -q 'ro.boot.flash.locked 1' android/treble/init.libredroid.rc`; docs contain no "cloaking works" claim.

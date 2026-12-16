@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for lrd-poisoner (network traffic anonymiser / tor wrapper)
+#include <tunables/global>
+
+profile lrd-poisoner /usr/bin/lrd-poisoner flags=(attach_disconnected) {
+  #include <abstractions/base>
+
+  network inet  stream,
+  network inet6 stream,
+
+  /var/lib/libredroid/tor/** rw,
+  /etc/libredroid/torrc r,
+  /etc/libredroid/poisoner/** r,
+
+  /run/libredroid/tor-control.sock rw,
+  /run/libredroid/socks.sock rw,
+  owner /run/libredroid/ r,
+
+  deny ptrace,
+  deny capability sys_ptrace,
+  deny capability net_admin,
+  deny capability sys_admin,
+
+  /run/systemd/journal/socket w,
+}

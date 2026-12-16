@@ -1,0 +1,17 @@
+[Unit]
+Description=LibreDroid Mandatory Access Control (AppArmor) Enforcer
+DefaultDependencies=no
+After=local-fs.target apparmor.service
+Before=sysinit.target lrdd.service lrd-bridge.service lrd-egress.service lrd-telephony.service lrd-sensors.service
+ConditionSecurity=apparmor
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lrd-apparmor-enforce --enforce-only
+RemainAfterExit=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/etc/apparmor.d -/var/cache/apparmor
+
+[Install]
+WantedBy=sysinit.target multi-user.target

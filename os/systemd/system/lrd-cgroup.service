@@ -1,0 +1,16 @@
+[Unit]
+Description=LibreDroid cgroup v2 Slice & Daemon Resource Limits
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target lrd-bridge.service lrdd.service lrd-egress.service lrd-telephony.service lrd-sensors.service lrd-power.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lrd-cgroup-enforce
+RemainAfterExit=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/etc/systemd/system
+
+[Install]
+WantedBy=multi-user.target

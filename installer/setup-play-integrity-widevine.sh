@@ -49,27 +49,28 @@ cat << 'EOF' > "$TMP_PIF"
 }
 EOF
 
-adb push "$TMP_PIF" /data/local/tmp/pif.json 2>/dev/null || true
+PIF_MODULE_DIR=$(adb shell su -c "ls -d /data/adb/modules/playintegrityfix 2>/dev/null" | tr -d '\r' || true)
+if [ -n "$PIF_MODULE_DIR" ]; then
+    adb push "$TMP_PIF" "${PIF_MODULE_DIR}/pif.json" >/dev/null 2>&1 && \
+        echo "  ✓ pif.json staged into $PIF_MODULE_DIR" || \
+        echo "  ! pif.json push failed; fingerprint spoofing NOT active"
+else
+    echo "  ! No PlayIntegrityFix Magisk module found; pif.json is NOT active."
+fi
 rm -f "$TMP_PIF"
-echo "  ✓ pif.json successfully staged for PlayIntegrityNext / Zygisk"
 
-# 2. Bootloader & Root Cloaking props
-echo "[2/4] Setting up Bootloader & SELinux Cloaking for Banking Apps..."
-adb shell su -c "resetprop ro.boot.flash.locked 1" 2>/dev/null || true
-adb shell su -c "resetprop ro.boot.verifiedbootstate green" 2>/dev/null || true
-adb shell su -c "resetprop ro.boot.veritymode enforcing" 2>/dev/null || true
-adb shell su -c "resetprop ro.build.type user" 2>/dev/null || true
-adb shell su -c "resetprop ro.build.tags release-keys" 2>/dev/null || true
-echo "  ✓ Banking apps & Google Pay root/bootloader detection cloaked"
+# 2. Boot trust and build-type properties are NEVER overridden.
+echo "[2/4] Boot trust state is reported by the real loader (no spoofing performed)."
+echo "  ! Attestation outcome is UNKNOWN; verify with the Play Integrity API."
 
 # 3. Widevine L1 DRM Verification & HAL Staging
 echo "[3/4] Checking Widevine Modular DRM Status..."
 WIDEVINE_PATH=$(adb shell "ls /vendor/lib64/liboemcrypto.so /system/lib64/liboemcrypto.so 2>/dev/null" || true)
 if [ -n "$WIDEVINE_PATH" ]; then
-    echo "  ✓ Hardware OEMCrypto DRM library detected at: ${WIDEVINE_PATH}"
-    echo "  ✓ Widevine Security Level: L1 (Full HD 1080p & 4K UHD Streaming active)"
+    echo "  ℹ OEMCrypto library present: ${WIDEVINE_PATH}"
+    echo "  ! Security level is UNKNOWN; L1 requires a real DRM session query."
 else
-    echo "  ℹ Note: Hardware OEMCrypto path will use Waydroid DRM bridge fallback"
+    echo "  ! No OEMCrypto library found; L1 is NOT available."
 fi
 
 # 4. VoLTE / VoWiFi IMS Carrier Provisioning
@@ -81,13 +82,14 @@ adb shell setprop persist.dbg.volte_avail_ovr 1 2>/dev/null || true
 adb shell setprop persist.dbg.vt_avail_ovr 1 2>/dev/null || true
 adb shell setprop persist.dbg.wfc_avail_ovr 1 2>/dev/null || true
 adb shell setprop persist.camera.HAL3.enabled 1 2>/dev/null || true
-echo "  ✓ Carrier VoLTE HD Voice and Camera2 API Level 3 successfully configured"
+echo "  ! Settings requested; IMS registration and camera HAL level are UNVERIFIED."
 
 echo ""
 echo "=================================================================="
-echo "✓ SETUP COMPLETE: ${MODEL} is now optimized!"
-echo "  • Play Integrity: Meets Device & Basic Integrity"
-echo "  • Widevine L1: High Definition / 4K playback unlocked"
-echo "  • Carrier VoLTE: HD Voice active"
-echo "  • Camera: Camera2 API Level 3 (GCam HDR+ ready)"
+echo "Setup requests applied to ${MODEL} (best effort)."
+echo "  • Play Integrity verdict: UNKNOWN (no attestation performed)"
+echo "  • Widevine security level: UNKNOWN (no DRM session query)"
+echo "  • VoLTE/VoWiFi registration: UNKNOWN"
+echo "  • Camera2 API level: UNKNOWN"
+echo "Verify each property on the device before relying on it."
 echo "=================================================================="

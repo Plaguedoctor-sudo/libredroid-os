@@ -1,0 +1,42 @@
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+warn: mount vendor_a failed: mount: /vendor: special device /dev/mapper/lrd-super-vendor_a does not exist.
+       dmesg(1) may have more information after failed mount system call.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+warn: mount odm_a failed: mount: /odm: special device /dev/mapper/lrd-super-odm_a does not exist.
+       dmesg(1) may have more information after failed mount system call.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+warn: mount vendor_dlkm_a failed: mount: /vendor_dlkm: special device /dev/mapper/lrd-super-vendor_dlkm_a does not exist.
+       dmesg(1) may have more information after failed mount system call.
+Kernel not configured for semaphores (System V IPC). Not using udev synchronisation code.
+warn: mount odm_dlkm_a failed: mount: /odm_dlkm: special device /dev/mapper/lrd-super-odm_dlkm_a does not exist.
+       dmesg(1) may have more information after failed mount system call.
+lrd-super-mount: mounted=0 from /dev/sdc72
+/dev/dri:
+total 0
+drwxr-xr-x  3 root root   60 Jan  1 08:10 .
+drwxr-xr-x 15 root root 3520 Jan  1 08:10 ..
+drwxr-xr-x  2 root root   60 Jan  1 08:10 by-path
+
+/dev/input:
+total 0
+drwxr-xr-x  3 root root     100 Jan  1 08:10 .
+drwxr-xr-x 15 root root    3520 Jan  1 08:10 ..
+drwxr-xr-x  2 root root      80 Jan  1 08:10 by-path
+crw-rw----  1 root input 13, 64 Jan  1 08:10 event0
+crw-rw----  1 root input 13, 65 Jan  1 08:10 event1
+
+/sys/class/backlight:
+total 0
+drwxr-xr-x  2 root root 0 Jan  1 08:10 .
+drwxr-xr-x 83 root root 0 Jan  1 08:10 ..
+
+/sys/class/drm:
+total 0
+drwxr-xr-x  2 root root    0 Jan  1 08:10 .
+drwxr-xr-x 83 root root    0 Jan  1 08:10 ..
+lrwxrwxrwx  1 root root    0 Jan  1 08:10 card0 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0
+lrwxrwxrwx  1 root root    0 Jan  1 08:10 card0-DSI-1 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-DSI-1
+lrwxrwxrwx  1 root root    0 Jan  1 08:10 card0-Writeback-1 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-Writeback-1
+lrwxrwxrwx  1 root root    0 Jan  1 08:10 card0-Writeback-2 -> ../../devices/platform/soc/14000000.dispsys_config/drm/card0/card0-Writeback-2
+lrwxrwxrwx  1 root root    0 Jan  1 08:10 ttm -> ../../devices/virtual/drm/ttm
+-r--r--r--  1 root root 4096 Jan  1 08:10 version

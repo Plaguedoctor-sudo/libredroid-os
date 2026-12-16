@@ -1,0 +1,43 @@
+# Phase 1 execution status — 2026-12-16
+
+Authorization: user permitted a reboot into fastboot for READ-ONLY getvar
+checks and chose "research only — no flashing". No writes, unlocks, erases,
+flashes or wipes were performed. Device returned to Android on slot `a`.
+
+## Resolved blockers
+- Physical device: OP5DA6L1 / OPD2304, serial WOXKUCMNQKQWUGTG, Android 14,
+  build OPD2304_14.0.0.3101(EX01), security patch 2026-11-01, mt6789.
+  Evidence: `evidence/08/device-identification.txt`.
+- Stock firmware: `python3 halium-vidofnir/firmware_sources.py OP5DA6L1 --check`
+  resolves all 6 partitions (boot, vendor_boot, dtbo, vbmeta, vbmeta_system,
+  vbmeta_vendor) from `out-pad-go/`. Step 08 resource satisfied.
+- Bootloader already unlocked (`ro.boot.flash.locked=0`, fastboot `unlocked:
+  yes`) — no unlock/wipe needed. `verifiedbootstate=orange`.
+- Lab job template prepared: `lava/libredroid-mt6789-boot.yaml` (NOT validated;
+  does not close step 71).
+
+## Still blocked
+- Step 32: `avb_custom_key` is EMPTY. Enrollment is a device write; not
+  authorized. `fastboot getvar all` capture: `evidence/32/device-getvars.txt`;
+  device-presence note: `evidence/32/device-presence.txt`.
+- Step 33: `aarch64-linux-gnu-gcc` MISSING; no rebuilt GKI kernel with compiled
+  trusted key.
+- Step 51: `/dev/tpmrm0` exists (tss:tss, mode 660) but `tpm2-tools` are
+  MISSING and the device is not accessible unprivileged. `check-step-51.sh`
+  = PARTIAL PASS, live `tpm2_quote` still BLOCKED:tpm2-device.
+- Steps 71/79: no LAVA instance / no nightly hardware CI.
+- Battery 43% at identification time (project safety guard requires >=50% for
+  any flash). Charge before any future write.
+
+## Verified offline (no device writes)
+- `bash scripts/check-step-39.sh` PASS: all boot/vendor_boot images verify
+  against `keys/avb-release-rsa.pub.pem`.
+- `bash scripts/check-all-steps.sh`: 55 passed / 45 failed (42 unproven steps
+  plus 3 DONE-by-claim steps whose checkers need a specific environment: 68,
+  92, 99 — see `evidence/00/check-all-steps.txt` and
+  `evidence/00/recheck-92-99.txt`).
+
+## Next gate
+Step 72 ("first real boot log") cannot be attempted until the user explicitly
+authorizes a destructive flash, the battery is >=50%, and a rollback path is
+confirmed. No flash was requested or performed.

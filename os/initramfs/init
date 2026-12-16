@@ -126,17 +126,22 @@ done
 [ -n "$ROOTIMG" ] || die "no rootfs found (store=$STORE slot=$SLOTC rootarg=${ROOTARG:-none})"
 
 # ---- replace the plain mount with a verified open ----
+VERITY_DEV=""
 if [ -f /sbin/verity-open.sh ]; then
   . /sbin/verity-open.sh
   ROOTDEV=""
-  if crypt_then_verity_open "$ROOTIMG" "$SLOTC"; then
-    log "rootfs: LUKS2 unlocked, dm-verity verified — mounting read-only"
+  rc=0
+  crypt_then_verity_open "$ROOTIMG" "${SLOTC:-a}" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    log "rootfs: dm-verity verified ($VERITY_DEV) — mounting read-only"
     MOUNT_OPTS="ro"
-  elif [ $? = 2 ]; then
-    log "refused — dropping to recovery"
+  elif [ "$rc" -eq 2 ]; then
+    log "refused by strict dm-verity policy — dropping to recovery"
+    VERITY_DEV=""
     enter_recovery
   else
     log "UNVERIFIED — booting flagged"
+    VERITY_DEV=""
     case "$ROOTIMG" in
       *.raw) LOOP="$(losetup -f)"; losetup "$LOOP" "$ROOTIMG" || die "losetup failed"; ROOTDEV="$LOOP" ;;
       *)     ROOTDEV="$ROOTIMG" ;;
@@ -144,11 +149,8 @@ if [ -f /sbin/verity-open.sh ]; then
     MOUNT_OPTS="ro"
   fi
 else
-  case "$ROOTIMG" in
-    *.raw) LOOP="$(losetup -f)"; losetup "$LOOP" "$ROOTIMG" || die "losetup failed"; ROOTDEV="$LOOP" ;;
-    *)     ROOTDEV="$ROOTIMG" ;;
-  esac
-  MOUNT_OPTS="ro"
+  log "FATAL: /sbin/verity-open.sh missing in strict mode"
+  enter_recovery
 fi
 mkdir -p /lower
 mount -o ro "$ROOTDEV" /lower || die "rootfs mount failed"
@@ -174,14 +176,71 @@ if ! mount -t overlay overlay -o "lowerdir=/lower,upperdir=/overlay/upper,workdi
 fi
 
 for d in dev proc sys run; do mkdir -p "/newroot/$d"; mount --move "/$d" "/newroot/$d" 2>/dev/null; done
-mkdir -p /newroot/lrdstore /newroot/vendor /newroot/odm
+mkdir -p /newroot/lrdstore /newroot/vendor /newroot/odm /newroot/data
 mountpoint -q /lrdstore && mount --move /lrdstore /newroot/lrdstore
 for p in vendor odm; do mountpoint -q "/$p" && mount --move "/$p" "/newroot/$p"; done
 
+# --- FDE: unlock encrypted data partition via lrd-crypt (active by default) ---
+FDE_POLICY="$(get lrd.fde)"
+[ -z "$FDE_POLICY" ] && FDE_POLICY="auto"
+DATA_CRYPT="none"
+DATA_MAPPER=""
+DATA_DEV=""
+if [ "$FDE_POLICY" != "0" ] && [ "$FDE_POLICY" != "off" ]; then
+  DATAARG="$(get lrd.data)"
+  if [ -n "$DATAARG" ]; then
+    DATA_DEV="$(resolve_dev "$DATAARG")"
+  fi
+  [ -z "$DATA_DEV" ] && DATA_DEV="$(blkid -t PARTLABEL=LRD-DATA -o device 2>/dev/null | head -1)"
+  [ -z "$DATA_DEV" ] && DATA_DEV="$(blkid -t PARTLABEL=userdata -o device 2>/dev/null | head -1)"
+  [ -z "$DATA_DEV" ] && [ -e /dev/disk/by-partlabel/LRD-DATA ] && DATA_DEV="/dev/disk/by-partlabel/LRD-DATA"
+  [ -z "$DATA_DEV" ] && DATA_DEV="$(find /dev/block -name "userdata*" 2>/dev/null | head -1)"
+  if [ -z "$DATA_DEV" ]; then
+    for cand in $(blkid -t TYPE=crypto_LUKS -o device 2>/dev/null); do
+      [ "$cand" != "$ROOTIMG" ] && { DATA_DEV="$cand"; break; }
+    done
+  fi
+
+  if [ -n "$DATA_DEV" ] && [ -e "$DATA_DEV" ] && command -v cryptsetup >/dev/null 2>&1 && cryptsetup isLuks "$DATA_DEV" 2>/dev/null; then
+    DPF=""
+    KARG="$(get lrd.data.keyfile)"
+    for kc in "$KARG" /newroot/lrdstore/luks_data.key /newroot/lrdstore/keys/luks_data.key /newroot/lrdstore/luks.key; do
+      [ -n "$kc" ] && [ -f "$kc" ] && { DPF="$kc"; break; }
+    done
+    if [ -x /sbin/lrd-crypt ]; then
+      if [ -n "$DPF" ]; then
+        /sbin/lrd-crypt open-data "$DATA_DEV" lrd-data --passphrase-file "$DPF" || die "FDE unlock failed on $DATA_DEV"
+      else
+        /sbin/lrd-crypt open-data "$DATA_DEV" lrd-data || die "FDE unlock failed on $DATA_DEV"
+      fi
+    else
+      die "lrd-crypt missing in initramfs for encrypted $DATA_DEV"
+    fi
+    if [ -e /dev/mapper/lrd-data ]; then
+      DATA_MAPPER="/dev/mapper/lrd-data"
+      DATA_CRYPT="luks2"
+      mount "$DATA_MAPPER" /newroot/data 2>/dev/null && log "mounted FDE data ($DATA_MAPPER)" || true
+    else
+      die "FDE mapping /dev/mapper/lrd-data missing after unlock"
+    fi
+  elif [ "$FDE_POLICY" = "strict" ]; then
+    die "FDE strict mode: encrypted data partition required (found: ${DATA_DEV:-none})"
+  fi
+fi
+
+DM_CRYPT_COUNT=0
+if command -v dmsetup >/dev/null 2>&1; then
+  DM_CRYPT_COUNT="$(dmsetup ls --target crypt 2>/dev/null | grep -cv '^No devices found' || echo 0)"
+fi
+
 mkdir -p /newroot/run/lrd
 echo "${SLOTC:-a}" > /newroot/run/lrd/slot
+VERITY_ENFORCED=disabled
+if [ -n "${VERITY_DEV:-}" ] && [ -e "${VERITY_DEV:-}" ]; then
+  VERITY_ENFORCED=enforced
+fi
 cat > /newroot/run/lrd/boot.json <<EOF
-{"slot":"${SLOT:-none}","root":"$ROOTIMG","overlay":"$(mountpoint -q /overlay && echo mounted)","persistent":"$([ -n "$OV" ] && echo yes || echo no)","verity":"$([ -n "$VERITY_DEV" ] && echo enforced || echo disabled)","at":"$(date -Is)"}
+{"slot":"${SLOT:-none}","root":"$ROOTIMG","overlay":"$(mountpoint -q /overlay && echo mounted)","persistent":"$([ -n "$OV" ] && echo yes || echo no)","verity":"$VERITY_ENFORCED","verityDevice":"${VERITY_DEV:-}","dataCrypt":"$DATA_CRYPT","dataDevice":"${DATA_MAPPER:-}","dmCryptActive":$DM_CRYPT_COUNT,"at":"$(date -Is)"}
 EOF
 
 log "switch_root -> $ROOTIMG"

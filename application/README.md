@@ -23,6 +23,9 @@ Android was architected in 2003–2008 for resource-constrained, single-screen p
 
 ## 2. System Architecture Overview
 
+> [!TIP]
+> **AI Agents & Automated Analyzers:** Read the comprehensive technical specification and rules of engagement in [`AI_AGENT_GUIDE.md`](file:///home/alpha/fkgugal/application/AI_AGENT_GUIDE.md).
+
 ```
 +---------------------------------------------------------------------------------------+
 |                               SOVEREIGN WAYLAND SHELL                                 |
@@ -59,15 +62,15 @@ Android was architected in 2003–2008 for resource-constrained, single-screen p
 
 ## 3. Directory Layout & Module Index
 
-- [`ai/`](file:///home/user/libredroid-os/application/ai): Sovereign Local Intelligence & Neuromorphic Subsystem (NPU HAL, GGUF/SafeTensors engine, local vector RAG, intent compiler).
-- [`core/`](file:///home/user/libredroid-os/application/core): Core Application Runtime (Object-capability engine, lifecycle supervisor, memory PSI guards, Landlock/Seccomp sandboxing).
-- [`ipc/`](file:///home/user/libredroid-os/application/ipc): Zero-copy typed capability IPC bus (Cap'n Proto schemas, shared ring buffers, `lrdd` router).
-- [`shell/`](file:///home/user/libredroid-os/application/shell): Universal converged Wayland compositor (Handset, Foldable, Tablet, Desktop, layer-shell OSK).
-- [`services/`](file:///home/user/libredroid-os/application/services): Sovereign system daemons (Telephony/VoLTE, Audio/ALSA UCM2, Camera, Sensors, Tor/Net, Storage, Identity).
-- [`packaging/`](file:///home/user/libredroid-os/application/packaging): Sovereign Application Package (`.sap`) specification, builder, signature verifier, and atomic installer.
-- [`security/`](file:///home/user/libredroid-os/application/security): Active defense (TPM2 hardware vault, telemetry poisoning generator, anti-predatory pattern killer).
-- [`compat/`](file:///home/user/libredroid-os/application/compat): Compatibility execution runtimes (Waydroid/AOSP sandbox, rootless POSIX/Flatpak, FEX ARM64 translation).
-- [`sdk/`](file:///home/user/libredroid-os/application/sdk): Developer SDK (`sapp` CLI tool, starter templates, QEMU multi-form-factor test harness).
+- [`ai/`](file:///home/alpha/fkgugal/application/ai): Sovereign Local Intelligence & Neuromorphic Subsystem (NPU HAL, GGUF/SafeTensors engine, local vector RAG, intent compiler).
+- [`core/`](file:///home/alpha/fkgugal/application/core): Core Application Runtime (Object-capability engine, lifecycle supervisor, memory PSI guards, Landlock/Seccomp sandboxing).
+- [`ipc/`](file:///home/alpha/fkgugal/application/ipc): Zero-copy typed capability IPC bus (Cap'n Proto schemas, shared ring buffers, `lrdd` router).
+- [`shell/`](file:///home/alpha/fkgugal/application/shell): Universal converged Wayland compositor (Handset, Foldable, Tablet, Desktop, layer-shell OSK).
+- [`services/`](file:///home/alpha/fkgugal/application/services): Sovereign system daemons (Telephony/VoLTE, Audio/ALSA UCM2, Camera, Sensors, Tor/Net, Storage, Identity).
+- [`packaging/`](file:///home/alpha/fkgugal/application/packaging): Sovereign Application Package (`.sap`) specification, builder, signature verifier, and atomic installer.
+- [`security/`](file:///home/alpha/fkgugal/application/security): Active defense (TPM2 hardware vault, telemetry poisoning generator, anti-predatory pattern killer).
+- [`compat/`](file:///home/alpha/fkgugal/application/compat): Compatibility execution runtimes (Waydroid/AOSP sandbox, rootless POSIX/Flatpak, FEX ARM64 translation).
+- [`sdk/`](file:///home/alpha/fkgugal/application/sdk): Developer SDK (`sapp` CLI tool, starter templates, QEMU multi-form-factor test harness).
 
 ---
 

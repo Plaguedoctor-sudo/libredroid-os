@@ -1,0 +1,19 @@
+# Phase 0.10 bundled flasher sync
+$ find . -name "flash-libremobile.sh"
+./scripts/flash-libremobile.sh
+./dist-release/flash-libremobile.sh
+
+Note: the pre-change bundled copy was NOT byte-backed-up before replacement.
+The artifact audit recorded that it lacked the isolated GNUPGHOME / chmod 700
+signature-verification hardening present in scripts/flash-libremobile.sh.
+
+$ grep -n "GNUPGHOME|chmod 700" scripts/flash-libremobile.sh
+263:    chmod 700 "$tmp_dir"
+
+$ cmp scripts/flash-libremobile.sh dist-release/flash-libremobile.sh
+IDENTICAL — bundled copy now matches hardened version
+
+$ gpg --verify dist-release/flash-libremobile.sh.sig dist-release/flash-libremobile.sh
+gpg: Signature made Wed 16 Dec 2026 12:29:35 AM -04
+gpg:                using EDDSA key 53D33279DD306001CA3C4F0B58ED0D89A92ABAB3
+gpg: Good signature from "LibreMobile Release <release@libremobile.invalid>" [ultimate]

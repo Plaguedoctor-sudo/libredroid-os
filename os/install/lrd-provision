@@ -29,9 +29,13 @@ fi
 
 HOST="$(ask hostname libredroid)"
 USERNAME="$(ask username lrd)"
-echo -n "  password: "; read -rs P1; echo
-echo -n "  again:    "; read -rs P2; echo
+echo -n "  password (min 6 chars): "; read -rs P1; echo
+echo -n "  again:                  "; read -rs P2; echo
 [ "$P1" = "$P2" ] || { echo "  mismatch"; pause; exit 1; }
+LRD_USER_BIN="$(command -v lrd-user || echo /usr/bin/lrd-user)"
+if [ -x "$LRD_USER_BIN" ]; then
+  "$LRD_USER_BIN" check-password "$P1" || { pause; exit 1; }
+fi
 
 TIMEZONE="$(ask timezone UTC)"
 LOCALE="$(ask locale en_US.UTF-8)"
@@ -51,10 +55,12 @@ ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime 2>/dev/null || true
 echo "$LOCALE UTF-8" > /etc/locale.gen 2>/dev/null || true
 command -v locale-gen >/dev/null && locale-gen >/dev/null 2>&1 || true
 
-/usr/sbin/lrd-user create "$USERNAME" --admin --autologin --password "$P1" 2>/dev/null || {
-  useradd -m -G sudo,audio,video,render,input "$USERNAME"
+if [ -x /usr/bin/lrd-user ]; then
+  /usr/bin/lrd-user create "$USERNAME" --admin --autologin --password "$P1"
+else
+  useradd -m -s /bin/bash -G sudo,audio,video,render,input "$USERNAME"
   printf '%s:%s\n' "$USERNAME" "$P1" | chpasswd
-}
+fi
 
 if [ "$TOR" = 1 ]; then
   systemctl enable --now tor.service 2>/dev/null || true
@@ -68,6 +74,7 @@ if [ "$DISPOS" = 1 ]; then
   /usr/bin/lrd-domain provision dispos 2>/dev/null || true
 fi
 
+mkdir -p /var/lib/lrd
 touch /var/lib/lrd/provisioned
 cat <<EOF
 
@@ -77,5 +84,5 @@ cat <<EOF
   ctrl+alt+F2 always gives you this console back.
 
 EOF
-sleep 4
-systemctl start cage.service 2>/dev/null || true
+sleep 2
+systemctl start lrd-shell.service 2>/dev/null || systemctl start cage.service 2>/dev/null || true

@@ -1,0 +1,11 @@
+# Step 53 check — attestation replay test (fresh nonce passes, stale replay fails)
+UTC: 2026-12-16T15:26:32Z
+--- Check 1: sap_vault_verify_quote replay test (C vault) ---
+fresh quote verify rc=0 (expected 0)
+replayed stale-nonce quote verify rc=-6 (expected -6 SAP_VAULT_ERR_REPLAY)
+--- Check 2: lrd-tpm-enroll verify-quote stale-nonce replay rejection ---
+[+] TPM2 quote verified cleanly against pinned AK with fresh nonce
+REFUSED: nonce replay detected (a1b2c3d4e5f60718293a4b5c6d7e8f90)
+lrd-tpm-enroll replay rc=3 (non-zero required)
+
+PASS: fresh quote accepted (rc=0) and stale-nonce replay rejected (rc!=0).

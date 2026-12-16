@@ -183,9 +183,6 @@ ro.product.system.name=husky
 ro.product.system.device=husky
 ro.product.system.manufacturer=Google
 ro.system.build.fingerprint=google/husky/husky:14/AP2A.240805.005.F1/12053224:user/release-keys
-ro.boot.flash.locked=1
-ro.boot.verifiedbootstate=green
-ro.boot.veritymode=enforcing
 EOF
 
 # 5. Inject Play Integrity Fix & SafetyNet tokens

@@ -1,0 +1,1 @@
+{"slot":"_b","root":"/tmpmnt/root-b.img","overlay":"/tmpmnt/persist","persistent":"yes","verity":"enforced","verityDevice":"/dev/mapper/lrdroot-b"}

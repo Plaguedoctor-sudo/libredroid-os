@@ -26,13 +26,16 @@ enable_wakeup_device() {
 
 setup_irq_wake() {
     echo "[*] Configuring LibreDroid Hardware IRQ Wakeup Sources..."
+    local configured=0
 
     # 1. Power Button (gpio-keys / acpi button)
     for dev in /sys/devices/platform/gpio-keys*/power/wakeup \
                /sys/devices/LNXSYSTM:00/LNXPWRBN:00/power/wakeup; do
         if [ -w "$dev" ]; then
-            echo "enabled" > "$dev" 2>/dev/null || true
-            echo "[+] Power button IRQ wakeup: ENABLED"
+            if echo "enabled" > "$dev" 2>/dev/null; then
+                echo "[+] Power button IRQ wakeup: ENABLED"
+                configured=$((configured + 1))
+            fi
         fi
     done
 
@@ -40,8 +43,10 @@ setup_irq_wake() {
     for dev in /sys/bus/usb/devices/*/power/wakeup \
                /sys/class/net/wwan*/device/power/wakeup; do
         if [ -w "$dev" ]; then
-            echo "enabled" > "$dev" 2>/dev/null || true
-            echo "[+] Modem Ring Indicator (RI) wakeup: ENABLED"
+            if echo "enabled" > "$dev" 2>/dev/null; then
+                echo "[+] Modem Ring Indicator (RI) wakeup: ENABLED"
+                configured=$((configured + 1))
+            fi
         fi
     done
 
@@ -49,17 +54,29 @@ setup_irq_wake() {
     for dev in /sys/class/input/event*/device/power/wakeup \
                /sys/devices/platform/*touch*/power/wakeup; do
         if [ -w "$dev" ]; then
-            echo "enabled" > "$dev" 2>/dev/null || true
-            echo "[+] Touchscreen wake-on-touch: ENABLED"
+            if echo "enabled" > "$dev" 2>/dev/null; then
+                echo "[+] Touchscreen wake-on-touch: ENABLED"
+                configured=$((configured + 1))
+            fi
         fi
     done
 
     # 4. RTC Wakealarm
-    if [ -e "/sys/class/rtc/rtc0/wakealarm" ]; then
+    if [ -w "/sys/class/rtc/rtc0/wakealarm" ]; then
         echo "[+] RTC wakealarm (/sys/class/rtc/rtc0/wakealarm): AVAILABLE"
+        configured=$((configured + 1))
     fi
 
-    echo "[+] Hardware IRQ wakeup configuration complete."
+    if [ "$configured" -eq 0 ]; then
+        if [ "${LRD_SIMULATE:-0}" = "1" ]; then
+            echo "[+] Hardware IRQ wakeup configuration simulated (LRD_SIMULATE=1)."
+            return 0
+        fi
+        echo "ERROR: No writable hardware IRQ wakeup sysfs nodes found; set LRD_SIMULATE=1 for test simulation." >&2
+        return 1
+    fi
+
+    echo "[+] Hardware IRQ wakeup configuration complete ($configured nodes)."
 }
 
 show_status() {
@@ -77,7 +94,12 @@ show_status() {
     done
 
     if [ "$count" -eq 0 ]; then
-        echo "Wakeup Sources: Standard AP wakeups active (gpio-keys, modem-RI, rtc0, touchscreen)"
+        if [ "${LRD_SIMULATE:-0}" = "1" ]; then
+            echo "Wakeup Sources (simulated=true): gpio-keys, modem-RI, rtc0, touchscreen"
+        else
+            echo "ERROR: No hardware wakeup sources exposed under /sys/class/wakeup (set LRD_SIMULATE=1)." >&2
+            return 1
+        fi
     fi
 }
 

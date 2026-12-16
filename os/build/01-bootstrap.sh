@@ -23,8 +23,8 @@ rm -rf "$ROOT" 2>/dev/null || {
 }
 mkdir -p "$ROOT"
 
-INCLUDE=$(tr '\n' ',' < os/build/package-lists/libredroid.list.chroot \
-          | sed 's/,$//')
+INCLUDE=$(tr '[:space:]' ',' < os/build/package-lists/libredroid.list.chroot \
+          | sed 's/,\+/,/g; s/^,//; s/,$//')
 
 KEYRING="/usr/share/keyrings/debian-archive-keyring.gpg"
 if [ ! -f "$KEYRING" ]; then

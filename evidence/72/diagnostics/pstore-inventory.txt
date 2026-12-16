@@ -1,0 +1,12 @@
+# Post-boot diagnostics 2026-12-16T06:23:11Z
+$ adb shell getprop ro.boot.slot_suffix (current boot)
+_a
+
+$ adb shell ls -la /sys/fs/pstore/
+ls: /sys/fs/pstore/: Permission denied
+
+$ adb shell ls -la /sys/kernel/debug/pstore/ 2>&1
+ls: /sys/kernel/debug/pstore/: No such file or directory
+
+$ adb shell dmesg | tail -80 (current slot A boot)
+dmesg: klogctl: Permission denied

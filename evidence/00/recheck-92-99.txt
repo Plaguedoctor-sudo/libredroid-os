@@ -1,0 +1,44 @@
+# Recheck of the 3 DONE steps that fail reproducible verification (2026-12-16)
+
+## Step 68 — bridge checker: environment dependency
+`bash scripts/check-step-68.sh` fails with `ECONNREFUSED 127.0.0.1:3968`.
+The checker queries a live bridge API; no bridge server was started in this
+session. This is not evidence that step 68 is false — it means the check cannot
+run here. Do not claim step 68 re-verified from this environment.
+
+## Step 92 — "lrd-wifi scan succeeded without hardware or LRD_SIMULATE=1"
+Inspected `scripts/check-step-92.sh` and `os/settings/net/lrd-wifi`.
+
+`scan_networks()` fails closed correctly:
+```
+if has_wifi_hw; then nmcli ...
+elif simulate_enabled; then <simulated list>
+else echo "ERROR: No Wi-Fi adapter or NetworkManager service available ..." >&2; return 1
+fi
+```
+`has_wifi_hw()` checks `nmcli -t -f TYPE,STATE device status | grep '^wifi:'`.
+
+This host **has a real Wi-Fi adapter** (`0bda:c820 Realtek 802.11ac NIC`,
+interface `wlx607072549b3e`, visible in UFW log lines). Therefore `lrd-wifi
+scan` succeeds legitimately without `LRD_SIMULATE=1`, and the checker's
+"without hardware" premise is false on this machine.
+
+Verdict: **checker environment assumption, not a code defect.** Do not edit
+`lrd-wifi` to make this pass — that would break real hardware support. The
+checker should be run on a host with no Wi-Fi device, or taught to skip this
+case when a real adapter exists. Step 92's simulation gating is intact.
+
+## Step 99 — transitive environment failure
+`bash scripts/check-step-99.sh` runs the long behavioral suites, then invokes
+`scripts/check-step-68.sh`. All preceding suites passed (including the 10/10
+atomic OTA power-cut cycles). It then fails at the same bridge `ECONNREFUSED
+127.0.0.1:3968` as step 68. Verdict: **environment dependency**, not a defect
+in the step-99 changes.
+
+## Overall verdict
+All three reproducible-check failures (68, 92, 99) are caused by this host's
+environment: no bridge server on :3968, and a real Wi-Fi adapter present.
+No code-level false DONE claim was found. The hardened checker is doing useful
+work by surfacing that these checks require their documented environment.
+Do NOT "fix" `lrd-wifi`, `check-step-68.sh` or `check-step-99.sh` to force a
+PASS here; run them with a live bridge and on a Wi-Fi-less host instead.

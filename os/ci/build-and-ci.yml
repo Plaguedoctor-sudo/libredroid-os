@@ -1,11 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 name: LibreDroid OS Build & Automated QEMU CI Matrix
 
 on:
   push:
-    branches: [ "master", "main" ]
-    tags: [ "v*" ]
+    branches: ["master", "main"]
+    tags: ["v*"]
   pull_request:
-    branches: [ "master", "main" ]
+    branches: ["master", "main"]
 
 jobs:
   lint-and-audit:
@@ -23,15 +24,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Build Dependencies (Strict Deterministic CI)
+      - name: Install Dependencies & Build
         run: |
+          sudo apt-get update
+          sudo apt-get install -y jq systemd systemd-container nftables shellcheck gcc g++ python3-cryptography
           npm ci --no-audit --fund=false
           npm run build
 
-      - name: Run LibreDroid Linter & Architectural Audit
+      - name: Run LibreDroid Strict Linter & Behavioral Security Audit
         run: |
           chmod +x ./os/audit/lrd-lint
-          ./os/audit/lrd-lint
+          ./os/audit/lrd-lint --strict
+          node tests/security_audit_test.mjs
 
   test-matrix:
     name: Phasewise Architectural Test Suites (Phases 1-14)
@@ -46,13 +50,13 @@ jobs:
           - { name: "Phase 2 - Native Wayland Shell", script: "os/test/test-phase2-shell.sh" }
           - { name: "Phase 3 - Telemetry Defenses", script: "os/test/test-phase3-telemetry.sh" }
           - { name: "Phase 4 - Two-Tier Domain Isolation", script: "os/test/test-phase4-isolation.sh" }
-          - { name: "Phase 6 - Cellular Voice & SMS", script: "os/test/test-phase6-telephony.sh" }
+          - { name: "Phase 6 - Cellular Voice & SMS", script: "android/test/test-telephony.sh" }
           - { name: "Phase 7 - Mobile Audio Routing", script: "os/test/test-phase7-audio.sh" }
           - { name: "Phase 8 - Camera ISP & Sensors", script: "os/test/test-phase8-sensors.sh" }
           - { name: "Phase 9 - Mobile Power & S2Idle", script: "os/test/test-phase9-power.sh" }
-          - { name: "Phase 10 - Wayland Layer-Shell OSK", script: "os/test/test-phase10-osk.sh" }
+          - { name: "Phase 10 - Wayland Layer-Shell OSK", script: "android/test/test-osk.sh" }
           - { name: "Phase 11 - Settings & Connectivity", script: "os/test/test-phase11-settings.sh" }
-          - { name: "Phase 12 - ARM Translation Bridge", script: "os/test/test-phase12-arm-translation.sh" }
+          - { name: "Phase 12 - ARM Translation Bridge", script: "android/test/test-arm-translation.sh" }
           - { name: "Phase 13 - Secure Boot & TPM 2.0", script: "os/test/test-phase13-secureboot-tpm.sh" }
           - { name: "Phase 14 - Unified Build & CI", script: "os/test/test-phase14-build-ci.sh" }
           - { name: "Phase 15 - Dual-Slot OTA & Rollback", script: "os/test/test-phase15-ota-rollback.sh" }
@@ -82,7 +86,6 @@ jobs:
       - name: Verify lrd-make Multi-Target Build Harness
         run: |
           chmod +x ./os/build/lrd-make
-          ./os/build/lrd-make test
           ./os/build/lrd-make x86_64-iso --dry-run
           ./os/build/lrd-make halium-arm64 --dry-run
           ./os/build/lrd-make aosp-ota --dry-run

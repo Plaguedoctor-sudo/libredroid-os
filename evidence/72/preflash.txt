@@ -1,0 +1,14 @@
+# Pre-flash verification 2026-12-16T05:20:21Z
+$ adb reboot bootloader
+$ fastboot devices
+WOXKUCMNQKQWUGTG       fastboot
+ usb:1-4
+$ fastboot getvar unlocked
+unlocked: yes
+Finished. Total time: 0.002s
+$ fastboot getvar current-slot
+current-slot: a
+Finished. Total time: 0.000s
+$ fastboot getvar serialno
+serialno: WOXKUCMNQKQWUGTG
+Finished. Total time: 0.000s

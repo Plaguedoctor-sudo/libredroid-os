@@ -189,6 +189,31 @@ function HeadsUpNotificationBanner() {
   );
 }
 
+function PrototypeDisclaimerBanner() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="fixed top-0 left-0 right-0 z-[10001] pointer-events-none">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="pointer-events-auto w-full bg-amber-950/95 text-amber-200 border-b border-amber-700/70 px-3 py-1.5 text-[10px] font-semibold tracking-wide text-left cursor-pointer"
+        aria-expanded={expanded}
+      >
+        ⚠ PROTOTYPE — no bare-metal boot verified. Tap for details.
+      </button>
+      {expanded && (
+        <div className="pointer-events-auto bg-amber-950/95 text-amber-100 border-b border-amber-700/70 px-3 py-2 text-[10px] leading-relaxed max-h-40 overflow-auto">
+          This is a React PWA shown in a kiosk, not a boot-certified OS. No
+          device has booted it on metal. Darwin/iOS bridge, 5G simulator,
+          telemetry poisoning, anti-predatory shields, Play Integrity and
+          Widevine L1 are concept UI or configuration only. See docs/STATUS.md
+          and BARE_METAL_READINESS_PLAN.md in the repository.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function App() {
   const [focusedNative, setFocusedNative] = useState<string | null>(null);
 
@@ -201,6 +226,7 @@ export function App() {
 
   return (
     <SystemProvider>
+      <PrototypeDisclaimerBanner />
       <SecurityProvider>
         <PersonaProvider>
           <WindowProvider>

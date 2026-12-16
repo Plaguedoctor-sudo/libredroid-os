@@ -1,0 +1,32 @@
+{
+  "product": "LibreMobile OS",
+  "version": "1.0-RC",
+  "release_date": "2026-11-17",
+  "license": "GPL-3.0-or-later",
+  "proprietary_vendor_blobs": 0,
+  "supported_devices": [
+    {
+      "codename": "vidofnir",
+      "model": "Volla Phone X23",
+      "tier": "T1",
+      "archive": "libremobile-1.0-rc-vidofnir.tar.xz"
+    },
+    {
+      "codename": "OP5DA6L1",
+      "model": "OnePlus Pad Go",
+      "tier": "T2",
+      "archive": "libremobile-1.0-rc-OP5DA6L1.tar.xz"
+    }
+  ],
+  "rootfs_root_hash": "3efcf372373a12391aea33a2f2dbe9ab254eaa32231fe3c4140fe628622091c9",
+  "verity_algorithm": "sha256",
+  "tools": {
+    "gcc": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "mke2fs": "mke2fs 1.47.0 (5-Feb-2023)",
+    "veritysetup": "veritysetup 2.6.1 flags: UDEV BLKID KEYRING KERNEL_CAPI ",
+    "xz": "xz (XZ Utils) 5.4.1",
+    "mmdebstrap": "1.4.3",
+    "python3": "Python 3.11.2"
+  },
+  "reproducible": true
+}

@@ -114,7 +114,7 @@ export const DEFAULT_REPOSITORIES: AppRepository[] = [
     gpgFingerprint: 'E89230AB19472648C19836B28941094DE7219803120938475892314758921094',
     totalPackages: 560,
     lastUpdated: 'Just now',
-    description: 'Compiles applications directly from signed commit hashes, guaranteeing zero binary tampering or proprietary blobs.',
+    description: 'Builds FOSS packages from signed commit hashes (host vendor boot/vendor_boot partitions may still carry device blobs).',
     verificationBadge: 'Reproducible Build',
   },
 ];

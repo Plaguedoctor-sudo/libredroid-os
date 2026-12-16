@@ -23,6 +23,7 @@ vendor_blobs/
 *.tgz
 
 # Cryptographic Private Keys & Secrets (NEVER COMMIT OR DISTRIBUTE)
+keys/private/
 *.key
 keys/*.key
 freestack/keys/*.key

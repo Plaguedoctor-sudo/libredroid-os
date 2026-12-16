@@ -19,15 +19,26 @@ if ! mkdir -p "$STATE_DIR" 2>/dev/null; then
     mkdir -p "$STATE_DIR"
 fi
 
+simulate_enabled() {
+    [ "${LRD_SIMULATE:-0}" = "1" ]
+}
+
+has_wifi_hw() {
+    command -v nmcli >/dev/null 2>&1 && nmcli -t -f TYPE,STATE device status 2>/dev/null | grep -q '^wifi:'
+}
+
 scan_networks() {
     echo "=== Scanning Available Wi-Fi Networks ==="
-    if command -v nmcli >/dev/null 2>&1; then
-        nmcli --fields SSID,BSSID,SIGNAL,SECURITY,IN-USE device wifi list 2>/dev/null || true
-    else
-        echo "SSID                     SIGNAL  SECURITY  IN-USE"
+    if has_wifi_hw; then
+        nmcli --fields SSID,BSSID,SIGNAL,SECURITY,IN-USE device wifi list
+    elif simulate_enabled; then
+        echo "SSID                     SIGNAL  SECURITY  IN-USE  (simulated=true)"
         echo "LibreDroid-Sovereign-5G  94%     WPA3-SAE  *"
         echo "Home-Fiber-Secure        82%     WPA2-PSK        "
         echo "Guest-Portal             45%     OPEN            "
+    else
+        echo "ERROR: No Wi-Fi adapter or NetworkManager service available (set LRD_SIMULATE=1 for test simulation)." >&2
+        return 1
     fi
 }
 
@@ -41,12 +52,17 @@ connect_network() {
     fi
 
     echo "[*] Connecting to Wi-Fi SSID '$ssid'..."
-    if command -v nmcli >/dev/null 2>&1; then
+    if has_wifi_hw; then
         if [ -n "$password" ]; then
-            nmcli device wifi connect "$ssid" password "$password" 2>/dev/null || true
+            nmcli device wifi connect "$ssid" password "$password"
         else
-            nmcli device wifi connect "$ssid" 2>/dev/null || true
+            nmcli device wifi connect "$ssid"
         fi
+    elif simulate_enabled; then
+        echo "[SIMULATED] Connected to '$ssid' (LRD_SIMULATE=1)"
+    else
+        echo "ERROR: No Wi-Fi hardware/NetworkManager active to connect to '$ssid' (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
     echo "$ssid" > "$STATE_DIR/connected_ssid"
     echo "[+] Successfully connected to Wi-Fi: $ssid"
@@ -54,17 +70,32 @@ connect_network() {
 
 check_captive_portal() {
     echo "[*] Checking for Captive Portal..."
-    # Probe standard captive portal endpoint
     local status="clear"
+    local portal=false
     if command -v curl >/dev/null 2>&1; then
         local code
-        code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 http://connectivity-check.ubuntu.com 2>/dev/null || echo "204")
+        code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 2 http://connectivity-check.ubuntu.com 2>/dev/null || echo "000")
         if [ "$code" = "302" ] || [ "$code" = "301" ]; then
             status="captive_portal_detected"
+            portal=true
+        elif [ "$code" = "204" ] || [ "$code" = "200" ]; then
+            status="full_internet"
+        elif simulate_enabled; then
+            echo "{\"status\":\"ok\",\"captive_portal\":false,\"connectivity\":\"full_internet\",\"simulated\":true}"
+            return 0
+        else
+            echo "{\"status\":\"error\",\"error\":\"OFFLINE_OR_NO_NETWORK\",\"http_code\":\"$code\",\"message\":\"Connectivity probe failed; set LRD_SIMULATE=1 for test simulation\"}"
+            return 1
         fi
+        echo "{\"status\":\"ok\",\"captive_portal\":$portal,\"connectivity\":\"$status\"}"
+        return 0
     fi
-
-    echo "{\"status\":\"ok\",\"captive_portal\":false,\"connectivity\":\"full_internet\"}"
+    if simulate_enabled; then
+        echo "{\"status\":\"ok\",\"captive_portal\":false,\"connectivity\":\"full_internet\",\"simulated\":true}"
+        return 0
+    fi
+    echo "{\"status\":\"error\",\"error\":\"NO_CURL\",\"message\":\"curl unavailable for captive portal check\"}"
+    return 1
 }
 
 create_hotspot() {
@@ -75,11 +106,17 @@ create_hotspot() {
     echo "SSID:     $ssid"
     echo "Security: WPA2-PSK"
     
-    if command -v nmcli >/dev/null 2>&1; then
-        nmcli device wifi hotspot ifname wlan0 ssid "$ssid" password "$password" 2>/dev/null || true
+    local simulated=false
+    if has_wifi_hw; then
+        nmcli device wifi hotspot ifname wlan0 ssid "$ssid" password "$password"
+    elif simulate_enabled; then
+        simulated=true
+    else
+        echo "ERROR: No Wi-Fi hardware/NetworkManager active for hotspot creation (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
 
-    echo "{\"status\":\"active\",\"ssid\":\"$ssid\",\"security\":\"WPA2-PSK\",\"ip\":\"192.168.43.1\"}" > "$STATE_DIR/hotspot.json"
+    echo "{\"status\":\"active\",\"ssid\":\"$ssid\",\"security\":\"WPA2-PSK\",\"ip\":\"192.168.43.1\",\"simulated\":$simulated}" > "$STATE_DIR/hotspot.json"
     echo "[+] Mobile Wi-Fi Hotspot is now active on 192.168.43.1."
 }
 
@@ -90,6 +127,10 @@ stop_hotspot() {
 }
 
 show_status() {
+    if ! has_wifi_hw && ! simulate_enabled; then
+        echo "ERROR: No Wi-Fi interface or NetworkManager running (set LRD_SIMULATE=1 for test simulation)." >&2
+        return 1
+    fi
     local ssid="Not connected"
     if [ -f "$STATE_DIR/connected_ssid" ]; then
         ssid=$(cat "$STATE_DIR/connected_ssid")

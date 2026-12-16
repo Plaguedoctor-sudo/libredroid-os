@@ -1,0 +1,19 @@
+# Step 63 check — immutable AVB/cmdline rollback floor rejects manual counter downgrade
+UTC: 2026-12-16T15:29:17Z
+--- Check 1: vbmeta.img Rollback Index = 5 verified ---
+Algorithm:                SHA256_RSA4096
+Rollback Index:           5
+--- Check 2: valid rollbackIndex=5 passes lrd-verity-check and lrd-rollback ---
+{"verified":true,"slot":"a","rootHash":"062401ebe8f03423cf5c7c45418b603dd459579eae7cff60a7d507396b747584","tier":2,"buildId":"20261216T152917Z","rollbackIndex":5,"at":"2026-12-16T11:29:18-04:00"}
+verdict: ok (meta=5, sw=5, imm_floor=5)
+--- Check 3: attacker tampers writable /store and /var/lib/lrd counters down to 1 -> MUST FAIL CLOSED ---
+lrd-verity-check tampered counter rc=3 (lrd-verity-check: REJECTED! Writable counter (1) tampered below immutable floor (5))
+lrd-rollback tampered counter rc=3 ([1;36m::[0m TAMPER: writable counter (1) rolled back below immutable floor (5)
+verdict: counter_tamper (meta=5, sw=1, imm_floor=5))
+--- Check 4: attacker deletes writable counter files & flashes signed rollbackIndex=2 -> AVB/cmdline floor still rejects ---
+lrd-verity-check downgrade rc=3 (lrd-verity-check: REJECTED! Rollback attack detected: rollbackIndex 2 < floor 5)
+[verity] policy=strict image=/tmp/lrd-step63-QYy2bR/store/rootfs.img slot=a
+[verity] ANTI-ROLLBACK REJECT: metadata rollbackIndex=2 < immutable floor=5
+verity-open.sh downgrade rc=2 (2 = enter_recovery)
+
+PASS: AVB vbmeta + cmdline immutable rollback floor blocks counter deletion and manual downgrade.

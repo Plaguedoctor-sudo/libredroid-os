@@ -1,0 +1,69 @@
+# OP5DA6L1 device identification — 2026-12-16T04:49:06Z
+Host-visible serial: WOXKUCMNQKQWUGTG
+
+$ adb devices -l
+List of devices attached
+WOXKUCMNQKQWUGTG       device 1-4 product:OPD2304 model:OPD2304 device:OP5DA6L1 transport_id:2
+
+
+$ adb shell getprop (selected)
+OPD2304
+OP5DA6L1
+OPD2304
+14
+34
+OPD2304_14.0.0.3101(EX01)
+OnePlus/OPD2304/OP5DA6L1:14/UKQ1.230924.001/T.R4T1.26ba649_1:user/release-keys
+2026-11-01
+_a
+0
+orange
+enforcing
+1.2
+
+mt6789
+mt6789
+
+$ adb shell df -h /data
+Filesystem       Size Used Avail Use% Mounted on
+/dev/block/dm-69 107G  41G   66G  39% /storage/emulated/0/Android/obb
+
+$ adb shell free -m
+		total        used        free      shared     buffers
+Mem:             7682        6841         840          16           3
+-/+ buffers/cache:           6838         844
+Swap:            7679         909        6770
+
+$ adb shell dumpsys battery
+Current OPLUS Battery Service state:
+  Charger voltage : 4850
+  Battery current : -108
+  ChargerTechnology: 0
+  ChargeFastCharger: false
+  PlugType: 2
+  UpdatesStopped: false
+  UsbHwStatus: 0
+  BatteryHwStatus: 1
+  HwStatusIsSet: 1
+  BatteryIcStatus: 0
+  IcStatusIsSet: 1
+
+  mUsbStatus: 0
+  PhoneTemp: 260
+  ThermalFeatureOn: true
+Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  Wireless powered: false
+  Dock powered: false
+  Max charging current: 500000
+  Max charging voltage: 5000000
+  Charge counter: 3388400
+  status: 2
+  health: 2
+  present: true
+  level: 43
+  scale: 100
+  voltage: 3
+  temperature: 258
+  technology: Li-ion

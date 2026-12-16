@@ -10,6 +10,7 @@ import sys
 import shutil
 import struct
 import subprocess
+import hashlib
 import json
 from pathlib import Path
 
@@ -19,8 +20,37 @@ REPO_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 from unpack_v4 import unpack_boot, unpack_vendor_boot
 from repack_v4 import repack_boot, repack_vendor_boot
+from firmware_sources import FirmwareNotFound, resolve_partition
 
 SOURCE_DATE_EPOCH = int(os.environ.get("SOURCE_DATE_EPOCH", 1700000000))
+AVB_PARTITION_SIZE = 67108864
+AVB_KEY = REPO_ROOT / "keys" / "private" / "avb-release.pem"
+AVBTOOL = REPO_ROOT / "android" / "avb" / "avbtool.py"
+
+
+def add_avb_hash_footer(image: Path, partition_name: str) -> None:
+    header = image.read_bytes()[:4096]
+    if header[:8] == b'ANDROID!':
+        kernel_size, ramdisk_size = struct.unpack_from('<II', header, 8)
+        page = 4096
+        payload = page + ((kernel_size + page - 1) // page) * page + ((ramdisk_size + page - 1) // page) * page
+    elif header[:8] == b'VNDRBOOT':
+        _, page = struct.unpack_from('<II', header, 8)
+        vendor_ramdisk_size = struct.unpack_from('<I', header, 24)[0]
+        dtb_size = struct.unpack_from('<I', header, 2100)[0]
+        payload = page + ((vendor_ramdisk_size + page - 1) // page) * page + ((dtb_size + page - 1) // page) * page
+    else:
+        raise ValueError(f"{image}: unknown boot image header")
+    with image.open('r+b') as handle:
+        handle.truncate(payload)
+    salt = hashlib.sha256(str(SOURCE_DATE_EPOCH).encode()).hexdigest()
+    subprocess.run([
+        sys.executable, str(AVBTOOL), 'add_hash_footer',
+        '--image', str(image), '--partition_size', str(AVB_PARTITION_SIZE),
+        '--partition_name', partition_name, '--key', str(AVB_KEY),
+        '--algorithm', 'SHA256_RSA4096', '--rollback_index', '1',
+        '--rollback_index_location', '0', '--salt', salt,
+    ], check=True)
 
 def compress_legacy_lz4(data: bytes, block_size: int = 8 * 1024 * 1024) -> bytes:
     import lz4.block
@@ -108,6 +138,10 @@ def patch_halium_scripts(stage_dir: Path):
     target_layout = """identify_file_layout() {
 \t# Determine if we have a Halium rootfs.img & system.img"""
 
+    # Replace the WHOLE function. The previous partial replacement ended with
+    # a bare `el` and never closed the new `if`, causing a shell syntax error
+    # in scripts/halium: the initramfs fell through to stock Android init and
+    # boot-looped on a missing cpuset cgroup (see evidence/72/diagnostics/).
     replacement_layout = """identify_file_layout() {
 \t# LibreMobile slot detection: root-a.img vs root-b.img
 \tlrd_slot="a"
@@ -121,10 +155,31 @@ def patch_halium_scripts(stage_dir: Path):
 \t\timagefile="/tmpmnt/root-${lrd_slot}.img"
 \t\tfile_layout="halium"
 \t\ttell_kmsg "LibreMobile: Selected slot $lrd_slot -> $imagefile"
-\tel"""
+\telse
+\t\t# Determine if we have a Halium rootfs.img & system.img
+\t\tif [ -e /tmpmnt/rootfs.img ]; then
+\t\t\timagefile=/tmpmnt/rootfs.img
+\t\t\tfile_layout="halium"
+\t\telif [ -e /tmpmnt/ubuntu.img ]; then
+\t\t\timagefile=/tmpmnt/ubuntu.img
+\t\t\tfile_layout="legacy"
+\t\telif [ -d /tmpmnt/halium-rootfs ]; then
+\t\t\timagefile=/tmpmnt/halium-rootfs
+\t\t\tfile_layout="subdir"
+\t\telse
+\t\t\tfile_layout="partition"
+\t\tfi
+\tfi
 
-    if target_layout in content:
-        content = content.replace(target_layout, replacement_layout, 1)
+}"""
+
+    # Replace the complete function, not just its first two lines: the old
+    # partial replacement left the original body duplicated/unclosed.
+    start = content.find("identify_file_layout() {")
+    brace = content.find("\n}\n", start) if start != -1 else -1
+    end = brace + 3 if brace != -1 else -1
+    if start != -1 and end != -1:
+        content = content[:start] + replacement_layout + content[end:]
         print("  ✔ Patched identify_file_layout for LibreMobile slot detection")
     else:
         print("  ⚠ Notice: identify_file_layout already patched or different structure")
@@ -251,6 +306,8 @@ def build_boot_artifacts(output_dir: Path, target_device: str = "vidofnir"):
 
             repack_boot(unpacked_boot_dir, out_boot, target_size=67108864)
             repack_vendor_boot(unpacked_vendor_dir, out_vendor)
+            add_avb_hash_footer(out_boot, 'boot')
+            add_avb_hash_footer(out_vendor, 'vendor_boot')
 
             # Compute checksums
             out_manifest = output_dir / "boot-manifest.json"
@@ -275,47 +332,56 @@ def build_boot_artifacts(output_dir: Path, target_device: str = "vidofnir"):
             print(f"✔ Volla Phone X23 Artifacts -> {out_boot.name}, {out_vendor.name}")
 
         if target_device in ("OP5DA6L1", "all"):
-            pad_stock_boot = REPO_ROOT / "stock_firmware" / "OnePlus_Pad_Go_OPD2304_MT6789_EX_11_A.30_231025_MXML" / "Firmware" / "IMAGES" / "boot.img"
-            pad_stock_vendor = REPO_ROOT / "stock_firmware" / "OnePlus_Pad_Go_OPD2304_MT6789_EX_11_A.30_231025_MXML" / "Firmware" / "IMAGES" / "vendor_boot.img"
-            if pad_stock_boot.exists() and pad_stock_vendor.exists():
-                pad_unpacked_boot = Path(f"/tmp/lrd_pad_boot_{os.getpid()}")
-                pad_unpacked_vendor = Path(f"/tmp/lrd_pad_vendor_{os.getpid()}")
-                try:
-                    unpack_boot(pad_stock_boot, pad_unpacked_boot)
-                    unpack_vendor_boot(pad_stock_vendor, pad_unpacked_vendor)
+            print(":: [5/5] Resolving OnePlus Pad Go stock boot artifacts...")
+            try:
+                pad_stock_boot = resolve_partition("OP5DA6L1", "boot", REPO_ROOT)
+                pad_stock_vendor = resolve_partition("OP5DA6L1", "vendor_boot", REPO_ROOT)
+            except FirmwareNotFound as exc:
+                print(f"xx {exc}", file=sys.stderr)
+                raise SystemExit(2)
 
-                    # Inject deterministic Halium sovereign ramdisk
-                    (pad_unpacked_boot / "ramdisk.img").write_bytes(new_ramdisk)
-                    pad_boot_info = json.loads((pad_unpacked_boot / "boot_info.json").read_text())
-                    pad_boot_info["ramdisk_size"] = len(new_ramdisk)
-                    (pad_unpacked_boot / "boot_info.json").write_text(json.dumps(pad_boot_info, indent=2))
+            pad_unpacked_boot = Path(f"/tmp/lrd_pad_boot_{os.getpid()}")
+            pad_unpacked_vendor = Path(f"/tmp/lrd_pad_vendor_{os.getpid()}")
+            try:
+                unpack_boot(pad_stock_boot, pad_unpacked_boot)
+                unpack_vendor_boot(pad_stock_vendor, pad_unpacked_vendor)
 
-                    out_pad_boot = output_dir / "boot-OP5DA6L1-libremobile.img"
-                    out_pad_vendor = output_dir / "vendor_boot-OP5DA6L1-libremobile.img"
-                    repack_boot(pad_unpacked_boot, out_pad_boot, target_size=67108864)
-                    repack_vendor_boot(pad_unpacked_vendor, out_pad_vendor, target_size=67108864)
+                # Inject deterministic Halium sovereign ramdisk
+                (pad_unpacked_boot / "ramdisk.img").write_bytes(new_ramdisk)
+                pad_boot_info = json.loads((pad_unpacked_boot / "boot_info.json").read_text())
+                pad_boot_info["ramdisk_size"] = len(new_ramdisk)
+                (pad_unpacked_boot / "boot_info.json").write_text(json.dumps(pad_boot_info, indent=2))
 
-                    pad_manifest = {
-                        "device": "OP5DA6L1",
-                        "model": "OnePlus Pad Go",
-                        "soc": "MediaTek MT6789 (Helio G99)",
-                        "halium_version": 13,
-                        "kernel_version": "5.10.149-android12-9-o",
-                        "header_version": 4,
-                        "artifacts": {
-                            "boot_image": out_pad_boot.name,
-                            "boot_sha256": subprocess.check_output(['sha256sum', str(out_pad_boot)]).decode().split()[0],
-                            "vendor_boot_image": out_pad_vendor.name,
-                            "vendor_boot_sha256": subprocess.check_output(['sha256sum', str(out_pad_vendor)]).decode().split()[0]
-                        },
-                        "panel_driver": "lib/modules/panel-alpha-jdi-nt36672e-cphy-vdo.ko (preserved in vendor_boot)",
-                        "source_date_epoch": SOURCE_DATE_EPOCH
-                    }
-                    (output_dir / "boot-manifest-OP5DA6L1.json").write_text(json.dumps(pad_manifest, indent=2))
-                    print(f"✔ OnePlus Pad Go Artifacts -> {out_pad_boot.name}, {out_pad_vendor.name}")
-                finally:
-                    if pad_unpacked_boot.exists(): shutil.rmtree(pad_unpacked_boot)
-                    if pad_unpacked_vendor.exists(): shutil.rmtree(pad_unpacked_vendor)
+                out_pad_boot = output_dir / "boot-OP5DA6L1-libremobile.img"
+                out_pad_vendor = output_dir / "vendor_boot-OP5DA6L1-libremobile.img"
+                repack_boot(pad_unpacked_boot, out_pad_boot, target_size=67108864)
+                repack_vendor_boot(pad_unpacked_vendor, out_pad_vendor, target_size=67108864)
+                add_avb_hash_footer(out_pad_boot, 'boot')
+                add_avb_hash_footer(out_pad_vendor, 'vendor_boot')
+
+                pad_manifest = {
+                    "device": "OP5DA6L1",
+                    "model": "OnePlus Pad Go",
+                    "soc": "MediaTek MT6789 (Helio G99)",
+                    "halium_version": 13,
+                    "kernel_version": "5.10.149-android12-9-o",
+                    "header_version": 4,
+                    "stock_boot_source": str(pad_stock_boot),
+                    "stock_vendor_boot_source": str(pad_stock_vendor),
+                    "artifacts": {
+                        "boot_image": out_pad_boot.name,
+                        "boot_sha256": subprocess.check_output(['sha256sum', str(out_pad_boot)]).decode().split()[0],
+                        "vendor_boot_image": out_pad_vendor.name,
+                        "vendor_boot_sha256": subprocess.check_output(['sha256sum', str(out_pad_vendor)]).decode().split()[0]
+                    },
+                    "panel_driver": "lib/modules/panel-alpha-jdi-nt36672e-cphy-vdo.ko (preserved in vendor_boot)",
+                    "source_date_epoch": SOURCE_DATE_EPOCH
+                }
+                (output_dir / "boot-manifest-OP5DA6L1.json").write_text(json.dumps(pad_manifest, indent=2))
+                print(f"✔ OnePlus Pad Go Artifacts -> {out_pad_boot.name}, {out_pad_vendor.name}")
+            finally:
+                if pad_unpacked_boot.exists(): shutil.rmtree(pad_unpacked_boot)
+                if pad_unpacked_vendor.exists(): shutil.rmtree(pad_unpacked_vendor)
 
         print("\n" + "=" * 70)
         print("✔ LibreMobile Multi-Target Boot Pipeline Succeeded!")

@@ -1,0 +1,54 @@
+# Step 47 check — replace hardcoded FBE seed with Argon2id + live kernel fscrypt (-O encrypt)
+UTC: 2026-12-16T12:47:37Z
+--- Check 1: SAP_STORAGE_MASTER_KEY_SEED_2026 absent from source and compiled artifacts ---
+grep matches: 0
+--- Check 2: rebuild sap_storage and run host Argon2id + fscrypt benchmark ---
+make: Entering directory '/home/alpha/fkgugal/application/services/storage/csrc'
+cc -O2 -Wall -Wextra -Werror -fPIC -I. -c sap_storage.c -o sap_storage.o
+ar rcs libsap_storage.a sap_storage.o
+cc -O2 -Wall -Wextra -Werror -fPIC -I. sap_storage_bench.c -L. -lsap_storage -o sap_storage_bench
+make: Leaving directory '/home/alpha/fkgugal/application/services/storage/csrc'
+========================================================
+SAP Hardware fscrypt Storage & Vault Invariant Bench
+========================================================
+[PASS] Argon2id KDF produces deterministic, secret-dependent keys
+[PASS] sap_storage_init fails closed when no user secret is supplied
+[PASS] sap_storage_init_with_secret succeeded via Argon2id at /tmp/sap_storage_test_vaults
+[PASS] Vault provisioned in 0.329 ms (Path: /tmp/sap_storage_test_vaults/org.sovereign.notes, Kernel fscrypt: HOST_EXT4_NO_ENCRYPT_FLAG)
+[PASS] Encrypted file written in 0.119 ms (Payload: 56 bytes)
+[PASS] Encrypted file read & authenticated in 0.052 ms: "SOVEREIGN_PRIVATE_JOURNAL_DATABASE_AES_256_AUTHENTICATED"
+[PASS] Cross-app read rejected (rc = -1)
+[PASS] Wrong user secret rejected (rc = -3, SAP_STORAGE_ERR_TAMPERED)
+[PASS] Tampered ciphertext rejected (rc = -3, SAP_STORAGE_ERR_TAMPERED)
+--> Peak Storage RSS: 18088 KB
+========================================================
+ALL HARDWARE STORAGE INVARIANTS VERIFIED 100% GREEN
+========================================================
+--- Check 3: verify kernel fscrypt keyring ioctls wired in sap_storage.c ---
+kernel ext4 fscrypt feature: supported
+--- Check 4: live Linux kernel -O encrypt ext4 fscrypt_policy_v2 ioctl verification in QEMU ---
+=== STEP47_QEMU_BEGIN ===
+Linux libredroid 6.12.48+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.48-1 (2025-09-20) x86_64 GNU/Linux
+[    7.778920] EXT4-fs (vdb): mounted filesystem b63d089f-80c5-4a0c-bc0b-42890b4b9499 r/w with ordered data mode. Quota mode: none.
+========================================================
+SAP Hardware fscrypt Storage & Vault Invariant Bench
+========================================================
+[PASS] Argon2id KDF produces deterministic, secret-dependent keys
+[PASS] sap_storage_init fails closed when no user secret is supplied
+[PASS] sap_storage_init_with_secret succeeded via Argon2id at /mnt/fscrypt/vaults
+[PASS] Vault provisioned in 5.397 ms (Path: /mnt/fscrypt/vaults/org.sovereign.notes, Kernel fscrypt: ACTIVE)
+[    7.865008] fscrypt: AES-256-CBC-CTS using implementation "cts-cbc-aes-aesni"
+[    7.866525] fscrypt: AES-256-XTS using implementation "xts-aes-aesni-avx"
+[PASS] Encrypted file written in 3.302 ms (Payload: 56 bytes)
+[PASS] Encrypted file read & authenticated in 0.032 ms: "SOVEREIGN_PRIVATE_JOURNAL_DATABASE_AES_256_AUTHENTICATED"
+[PASS] Cross-app read rejected (rc = -1)
+[PASS] Wrong user secret rejected (rc = -3, SAP_STORAGE_ERR_TAMPERED)
+[PASS] Tampered ciphertext rejected (rc = -3, SAP_STORAGE_ERR_TAMPERED)
+--> Peak Storage RSS: 17304 KB
+========================================================
+ALL HARDWARE STORAGE INVARIANTS VERIFIED 100% GREEN
+========================================================
+STEP47_QEMU_PASS
+=== STEP47_QEMU_END ===
+
+PASS: hardcoded FBE seed eliminated; Argon2id per-user KDF + live kernel fscrypt_policy_v2 (-O encrypt ext4) verified.

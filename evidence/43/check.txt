@@ -1,0 +1,14 @@
+# Step 43 check — VERITY_DEV assignment and boot.json reporting
+UTC: 2026-12-16T12:47:11Z
+--- Test 1: strict verified boot sets VERITY_DEV when mapper exists -> boot.json verity=enforced ---
+[verity] policy=strict image=/tmp/tmp.hgSdPP7H0k/store/rootfs.img slot=a
+[verity] verified and mounted via /tmp/tmp.hgSdPP7H0k/mapper/lrdroot-a (tier 2)
+{"verity":"enforced","verityDevice":"/tmp/tmp.hgSdPP7H0k/mapper/lrdroot-a"}
+--- Test 2: fallback / lrd.verity=off leaves VERITY_DEV empty -> boot.json verity=disabled ---
+[verity] policy=off image=/tmp/tmp.hgSdPP7H0k/store/rootfs.img slot=a
+{"verity":"disabled","verityDevice":""}
+--- Test 3: nonexistent mapper path must STILL report disabled even if VERITY_DEV is stale ---
+{"verity":"disabled"}
+--- Test 4: confirm initramfs/init checks both -n VERITY_DEV and -e VERITY_DEV ---
+
+PASS: boot.json accurately reports enforced only when dm-verity mapper exists, disabled on fallback.

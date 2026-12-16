@@ -29,6 +29,14 @@ if [ ! -x "$HAPTICS_BIN" ]; then
     HAPTICS_BIN="$(dirname "$0")/../../hardware/lrd-haptics"
 fi
 
+simulate_enabled() {
+    [ "${LRD_SIMULATE:-0}" = "1" ]
+}
+
+has_real_osk_backend() {
+    (command -v wvkbd-mobintl >/dev/null 2>&1 || command -v squeekboard >/dev/null 2>&1) && [ -n "${WAYLAND_DISPLAY:-}" ]
+}
+
 trigger_haptic() {
     if [ -x "$HAPTICS_BIN" ]; then
         "$HAPTICS_BIN" tap >/dev/null 2>&1 || true
@@ -47,6 +55,10 @@ save_config() {
     local visible="$1"
     local layout="$2"
     local height="${3:-320}"
+    local simulated="false"
+    if ! has_real_osk_backend; then
+        simulated="true"
+    fi
     cat <<EOF > "$CONFIG_FILE"
 {
   "visible": $visible,
@@ -55,6 +67,7 @@ save_config() {
   "protocol": "zwlr_layer_shell_v1",
   "input_method": "text-input-v3",
   "haptic_feedback": true,
+  "simulated": $simulated,
   "window_shift_active": $visible
 }
 EOF
@@ -81,21 +94,21 @@ show_osk() {
     # Trigger haptic pulse on appearance
     trigger_haptic
 
-    if command -v wvkbd-mobintl >/dev/null 2>&1; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wvkbd-mobintl >/dev/null 2>&1; then
         wvkbd-mobintl -L 320 --landscape-layers 280 > /dev/null 2>&1 &
         echo $! > "$PID_FILE"
-    elif command -v squeekboard >/dev/null 2>&1; then
+    elif [ -n "${WAYLAND_DISPLAY:-}" ] && command -v squeekboard >/dev/null 2>&1; then
         squeekboard > /dev/null 2>&1 &
         echo $! > "$PID_FILE"
-    else
-        # Spawn active layer-shell OSK supervisor daemon
+    elif simulate_enabled; then
+        # Spawn simulated FIFO OSK supervisor ONLY under LRD_SIMULATE=1
         (
             echo "$$" > "$PID_FILE"
             FIFO="$STATE_DIR/input.fifo"
             rm -f "$FIFO"
             mkfifo "$FIFO" 2>/dev/null || true
             trap 'rm -f "$FIFO"; exit 0' TERM INT
-            echo "[$(date -u +%FT%TZ)] Layer-shell OSK supervisor started (PID: $$)" > "$STATE_DIR/osk.log"
+            echo "[$(date -u +%FT%TZ)] Simulated layer-shell OSK supervisor started (PID: $$)" > "$STATE_DIR/osk.log"
             while true; do
                 if [ -p "$FIFO" ]; then
                     if read -r -t 2 event < "$FIFO"; then
@@ -107,6 +120,9 @@ show_osk() {
             done
         ) > /dev/null 2>&1 &
         echo $! > "$PID_FILE"
+    else
+        echo "ERROR: No Wayland compositor or wvkbd-mobintl/squeekboard active; refusing FIFO simulator without LRD_SIMULATE=1." >&2
+        return 1
     fi
 
     save_config true "$cur_layout" 320
@@ -114,6 +130,10 @@ show_osk() {
 }
 
 hide_osk() {
+    if ! is_running && ! has_real_osk_backend && ! simulate_enabled; then
+        echo "ERROR: No active OSK or Wayland OSK backend; set LRD_SIMULATE=1 for test simulation." >&2
+        return 1
+    fi
     echo "[*] Hiding On-Screen Keyboard..."
     local cur_layout
     cur_layout=$(get_layout)
@@ -138,6 +158,10 @@ toggle_osk() {
 }
 
 switch_layout() {
+    if ! has_real_osk_backend && ! simulate_enabled; then
+        echo "ERROR: No Wayland OSK backend active; set LRD_SIMULATE=1 for test simulation." >&2
+        return 1
+    fi
     local target="${2:-qwerty}"
     echo "[*] Switching OSK layout to: $target..."
     local visible=false
@@ -150,6 +174,10 @@ switch_layout() {
 }
 
 handle_gesture() {
+    if ! has_real_osk_backend && ! simulate_enabled; then
+        echo "ERROR: No Wayland OSK backend active; set LRD_SIMULATE=1 for test simulation." >&2
+        return 1
+    fi
     local gest="${2:-swipe-backspace}"
     case "$gest" in
         swipe-backspace)
@@ -168,6 +196,10 @@ handle_gesture() {
 }
 
 show_status() {
+    if ! has_real_osk_backend && ! simulate_enabled; then
+        echo "ERROR: No Wayland OSK backend active; set LRD_SIMULATE=1 for test simulation." >&2
+        return 1
+    fi
     local cur_layout
     cur_layout=$(get_layout)
     local visible=false

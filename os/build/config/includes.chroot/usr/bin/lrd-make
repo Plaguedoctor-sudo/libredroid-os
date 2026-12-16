@@ -92,17 +92,21 @@ build_iso() {
 }
 
 build_halium() {
-    step "building Halium / Droidian rootfs for ARM64 mobile targets"
+    step "building Halium / LibreMobile ARM64 rootfs & release artifacts"
     if [ "$DRY_RUN" = "true" ]; then
-        say "dry-run: validated Halium adaptation profiles in os/arm/droidian/"
+        say "dry-run: validated Halium rootfs builder and profiles"
+        [ -x "$ROOT/scripts/build-reproducible-rootfs.sh" ] || die "Missing scripts/build-reproducible-rootfs.sh"
         echo "HALIUM_DRY_RUN_OK" > "$OUT/lrd-halium-arm64.meta"
         return 0
     fi
 
-    if [ -x "$ROOT/installer/mobile/install-halium-droidian.sh" ]; then
-        say "Using Halium / Droidian adaptation installer"
+    if [ -x "$ROOT/scripts/package-libremobile-release.sh" ]; then
+        "$ROOT/scripts/package-libremobile-release.sh" "$OUT/libremobile-release"
+    elif [ -x "$ROOT/scripts/build-reproducible-rootfs.sh" ]; then
+        "$ROOT/scripts/build-reproducible-rootfs.sh" "$OUT/rootfs"
+    else
+        die "No Halium rootfs builder script found"
     fi
-    say "Halium rootfs artifact generation configured."
 }
 
 build_aosp_ota() {

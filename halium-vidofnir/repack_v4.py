@@ -33,7 +33,9 @@ def repack_boot(in_dir: Path, out_img: Path, target_size: int = None):
     kernel_size = len(kernel_data)
     ramdisk_size = len(ramdisk_data)
     os_version = info.get("os_version_raw", 402653542)
-    header_size = 1584
+    # Some vendor bootloaders (e.g. OnePlus Pad Go) use a full 4096-byte header
+    # instead of the 1584-byte AOSP default. Preserve it for bit-exact roundtrips.
+    header_size = info.get("header_size", 1584)
     header_version = info.get("header_version", 4)
     cmdline = info.get("cmdline", "").encode("utf-8")
     sig_size = info.get("signature_size", 0)

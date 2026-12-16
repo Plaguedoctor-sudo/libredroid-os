@@ -15,6 +15,9 @@ SIGN_KEY="${LRD_SIGN_KEY:-}"
 KERNEL_IMAGE="${LRD_KERNEL:-}"
 INITRD_IMAGE="${LRD_INITRD:-}"
 
+ROOTFS_BASE="${LRD_ROOTFS:-}"
+ALLOW_OVERLAY_ONLY=0
+
 # Parse command line options
 usage() {
   cat <<EOF
@@ -23,12 +26,14 @@ Usage: $(basename "$0") [options]
 LibreDroid OS Live ISO Image Builder (x86_64 UEFI + BIOS Dual Bootable).
 
 Options:
-  --version <ver>    Set OS release version (default: 1.0.0)
-  --out <path>       Target output ISO file path
-  --kernel <path>    Explicit path to vmlinuz kernel binary
-  --initrd <path>    Explicit path to initrd.img archive
-  --key <key-id>     GPG Key ID for signing the ISO checksum
-  --help, -h         Show this help message
+  --version <ver>      Set OS release version (default: 1.0.0)
+  --out <path>         Target output ISO file path
+  --rootfs <dir|sqsh>  Bootable Linux rootfs directory or SquashFS base
+  --kernel <path>      Explicit path to vmlinuz kernel binary
+  --initrd <path>      Explicit path to initrd.img archive
+  --key <key-id>       GPG Key ID for signing the ISO checksum
+  --allow-overlay-only Explicitly permit overlay-only dev stage (NOT bare-metal bootable)
+  --help, -h           Show this help message
 EOF
   exit 0
 }
@@ -37,9 +42,11 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="$2"; shift 2 ;;
     --key) SIGN_KEY="$2"; shift 2 ;;
+    --rootfs) ROOTFS_BASE="$2"; shift 2 ;;
     --kernel) KERNEL_IMAGE="$2"; shift 2 ;;
     --initrd) INITRD_IMAGE="$2"; shift 2 ;;
     --out) ISO_NAME="$2"; shift 2 ;;
+    --allow-overlay-only) ALLOW_OVERLAY_ONLY=1; shift ;;
     --help|-h) usage ;;
     *) shift ;;
   esac
@@ -60,12 +67,38 @@ for cmd in mksquashfs xorriso grub-mkrescue; do
   fi
 done
 
-# 2. Clean previous staging directories
-echo "[2/6] Preparing workspace directories..."
+# 2. Clean previous staging directories and populate base Linux rootfs
+echo "[2/6] Preparing workspace directories and base rootfs..."
 rm -rf "${WORK_DIR}" "${ROOTFS_DIR}"
 mkdir -p "${WORK_DIR}/boot/grub"
 mkdir -p "${WORK_DIR}/live"
-mkdir -p "${ROOTFS_DIR}"/{opt/libredroid,etc/libredroid,usr/local/bin,proc,sys,dev,run,tmp,mnt,root,home/libredroid}
+
+if [ -z "${ROOTFS_BASE}" ] && [ -d "${REPO_ROOT}/out/rootfs" ] && [ -e "${REPO_ROOT}/out/rootfs/bin/sh" ]; then
+  ROOTFS_BASE="${REPO_ROOT}/out/rootfs"
+fi
+
+if [ -n "${ROOTFS_BASE}" ]; then
+  if [ -d "${ROOTFS_BASE}" ]; then
+    echo "Importing base rootfs tree from ${ROOTFS_BASE}..."
+    mkdir -p "${ROOTFS_DIR}"
+    cp -a "${ROOTFS_BASE}/." "${ROOTFS_DIR}/"
+  elif [ -f "${ROOTFS_BASE}" ]; then
+    command -v unsquashfs >/dev/null 2>&1 || { echo "Error: unsquashfs required for ${ROOTFS_BASE}" >&2; exit 1; }
+    echo "Extracting base squashfs from ${ROOTFS_BASE}..."
+    unsquashfs -f -d "${ROOTFS_DIR}" "${ROOTFS_BASE}" >/dev/null
+  else
+    echo "Error: specified --rootfs does not exist: ${ROOTFS_BASE}" >&2
+    exit 1
+  fi
+elif [ "${ALLOW_OVERLAY_ONLY}" -eq 1 ]; then
+  mkdir -p "${ROOTFS_DIR}"
+else
+  echo "Error: no bootable Linux base rootfs found (pass --rootfs <out/rootfs|base.squashfs> or run os/build/01-bootstrap.sh first)." >&2
+  echo "Refusing to fabricate a hollow overlay-only ISO without /bin/sh, libc, or init." >&2
+  exit 1
+fi
+
+mkdir -p "${ROOTFS_DIR}"/{opt/libredroid,etc/libredroid,usr/local/bin,usr/bin,usr/lib/lrd,proc,sys,dev,run,tmp,mnt,root,home/libredroid}
 chmod 1777 "${ROOTFS_DIR}/tmp"
 
 # 3. Build & bundle LibreDroid OS web shell and services
@@ -76,22 +109,31 @@ if [ ! -f "${REPO_ROOT}/dist/index.html" ]; then
 fi
 
 # Copy web shell and Node.js bridge server
-mkdir -p "${ROOTFS_DIR}/opt/libredroid/ui" "${ROOTFS_DIR}/opt/libredroid/shell" "${ROOTFS_DIR}/opt/libredroid/bridge"
+mkdir -p "${ROOTFS_DIR}/opt/libredroid/dist" "${ROOTFS_DIR}/opt/libredroid/ui" "${ROOTFS_DIR}/opt/libredroid/shell" \
+  "${ROOTFS_DIR}/opt/libredroid/bridge" "${ROOTFS_DIR}/opt/libredroid/os/termux/backends" "${ROOTFS_DIR}/opt/libredroid/backends"
+find "${REPO_ROOT}/dist" -mindepth 1 -maxdepth 1 ! -name "*.iso" -exec cp -r {} "${ROOTFS_DIR}/opt/libredroid/dist/" \;
 find "${REPO_ROOT}/dist" -mindepth 1 -maxdepth 1 ! -name "*.iso" -exec cp -r {} "${ROOTFS_DIR}/opt/libredroid/ui/" \;
 find "${REPO_ROOT}/dist" -mindepth 1 -maxdepth 1 ! -name "*.iso" -exec cp -r {} "${ROOTFS_DIR}/opt/libredroid/shell/" \;
 if [ -f "${REPO_ROOT}/server.js" ]; then
   cp "${REPO_ROOT}/server.js" "${ROOTFS_DIR}/opt/libredroid/server.js"
   cp "${REPO_ROOT}/server.js" "${ROOTFS_DIR}/opt/libredroid/bridge/server.js"
 fi
+[ -d "${REPO_ROOT}/os/termux/backends" ] && cp -r "${REPO_ROOT}/os/termux/backends/." "${ROOTFS_DIR}/opt/libredroid/os/termux/backends/"
+[ -d "${REPO_ROOT}/os/termux/backends" ] && cp -r "${REPO_ROOT}/os/termux/backends/." "${ROOTFS_DIR}/opt/libredroid/backends/"
 [ -f "${REPO_ROOT}/package.json" ] && cp "${REPO_ROOT}/package.json" "${ROOTFS_DIR}/opt/libredroid/"
 
 # Copy installers & tools
 mkdir -p "${ROOTFS_DIR}/opt/libredroid/installer" "${ROOTFS_DIR}/opt/libredroid/bin"
 cp -r "${REPO_ROOT}/installer/"* "${ROOTFS_DIR}/opt/libredroid/installer/" 2>/dev/null || true
-if [ -f "${REPO_ROOT}/os/install/lrd-install" ]; then
-  cp "${REPO_ROOT}/os/install/lrd-install" "${ROOTFS_DIR}/usr/local/bin/lrd-install"
-  chmod 0755 "${ROOTFS_DIR}/usr/local/bin/lrd-install"
-fi
+install -Dm755 "${REPO_ROOT}/os/install/lrd-target-config.sh" "${ROOTFS_DIR}/usr/lib/lrd/lrd-target-config.sh"
+for tool in lrd-install lrd-mkdisk lrd-installer lrd-provision lrd-deploy; do
+  if [ -f "${REPO_ROOT}/os/install/${tool}" ]; then
+    install -Dm755 "${REPO_ROOT}/os/install/${tool}" "${ROOTFS_DIR}/usr/bin/${tool}"
+    install -Dm755 "${REPO_ROOT}/os/install/${tool}" "${ROOTFS_DIR}/usr/local/bin/${tool}"
+  fi
+done
+[ -f "${REPO_ROOT}/os/account/lrd-user" ] && install -Dm755 "${REPO_ROOT}/os/account/lrd-user" "${ROOTFS_DIR}/usr/bin/lrd-user"
+[ -f "${REPO_ROOT}/os/verify/lrd-verify" ] && install -Dm755 "${REPO_ROOT}/os/verify/lrd-verify" "${ROOTFS_DIR}/usr/bin/lrd-verify"
 if [ -f "${REPO_ROOT}/os/desktop/lrd-doctor" ]; then
   cp "${REPO_ROOT}/os/desktop/lrd-doctor" "${ROOTFS_DIR}/usr/local/bin/lrd-doctor"
   chmod 0755 "${ROOTFS_DIR}/usr/local/bin/lrd-doctor"
@@ -167,10 +209,10 @@ echo "[4/6] Creating compressed live root filesystem (SquashFS)..."
 mksquashfs "${ROOTFS_DIR}" "${WORK_DIR}/live/filesystem.squashfs" -comp xz -b 1048576 -noappend
 printf "%s" "$(du -sx --block-size=1 "${ROOTFS_DIR}" | cut -f1)" > "${WORK_DIR}/live/filesystem.size"
 
-# 5. Locate or verify Linux Kernel & Initrd
+# 5. Locate or verify Linux Kernel & Initrd (fail closed unless real kernel + initrd exist)
 echo "[5/6] Resolving Linux kernel and live initrd..."
 if [ -z "${KERNEL_IMAGE}" ] || [ ! -r "${KERNEL_IMAGE}" ]; then
-  for candidate in /boot/vmlinuz-6* /boot/vmlinuz* /boot/efi/vmlinuz* "${REPO_ROOT}/application/build/out/kernel/x86_64/bzImage"; do
+  for candidate in "${ROOTFS_DIR}/boot/vmlinuz"* /boot/vmlinuz-6* /boot/vmlinuz* /boot/efi/vmlinuz* "${REPO_ROOT}/application/build/out/kernel/x86_64/bzImage"; do
     if [ -r "$candidate" ] && [ ! -d "$candidate" ] && [ -s "$candidate" ]; then
       KERNEL_IMAGE="$candidate"
       break
@@ -179,7 +221,7 @@ if [ -z "${KERNEL_IMAGE}" ] || [ ! -r "${KERNEL_IMAGE}" ]; then
 fi
 
 if [ -z "${INITRD_IMAGE}" ] || [ ! -r "${INITRD_IMAGE}" ]; then
-  for candidate in /boot/initrd.img-6* /boot/initrd.img* /boot/initramfs*.img /boot/efi/initrd.img*; do
+  for candidate in "${ROOTFS_DIR}/boot/initrd.img"* /boot/initrd.img-6* /boot/initrd.img* /boot/initramfs*.img /boot/efi/initrd.img*; do
     if [ -r "$candidate" ] && [ ! -d "$candidate" ] && [ -s "$candidate" ]; then
       INITRD_IMAGE="$candidate"
       break
@@ -190,17 +232,12 @@ fi
 if [ -n "${KERNEL_IMAGE:-}" ] && [ -r "${KERNEL_IMAGE}" ] && [ -n "${INITRD_IMAGE:-}" ] && [ -r "${INITRD_IMAGE}" ]; then
   echo "Using kernel: ${KERNEL_IMAGE}"
   echo "Using initrd: ${INITRD_IMAGE}"
-  cp "${KERNEL_IMAGE}" "${WORK_DIR}/live/vmlinuz"
-  cp "${INITRD_IMAGE}" "${WORK_DIR}/live/initrd.img"
+  cp -L "${KERNEL_IMAGE}" "${WORK_DIR}/live/vmlinuz"
+  cp -L "${INITRD_IMAGE}" "${WORK_DIR}/live/initrd.img"
 else
-  echo "Notice: Packaging sovereign initramfs and Linux kernel payload..."
-  if [ -d "${REPO_ROOT}/os/initramfs" ]; then
-    (cd "${REPO_ROOT}/os/initramfs" && find . | cpio -H newc -o 2>/dev/null | gzip -9 > "${WORK_DIR}/live/initrd.img")
-  else
-    truncate -s 4M "${WORK_DIR}/live/initrd.img"
-  fi
-  truncate -s 16M "${WORK_DIR}/live/vmlinuz"
-  printf '\x4d\x5a\xeb\x58\x90\x00\x03\x00' | dd of="${WORK_DIR}/live/vmlinuz" bs=1 count=8 conv=notrunc 2>/dev/null || true
+  echo "Error: real Linux kernel and initrd image are required (pass --kernel <vmlinuz> --initrd <initrd.img> or provide a populated --rootfs)." >&2
+  echo "Refusing to fabricate an unbootable zeroed stub vmlinuz." >&2
+  exit 1
 fi
 
 # 6. Configure GRUB2 EFI & BIOS Bootloader

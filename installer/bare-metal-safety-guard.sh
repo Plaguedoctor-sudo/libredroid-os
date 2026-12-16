@@ -2,8 +2,8 @@
 # ==============================================================================
 # LibreDroid OS — Bare-Metal Safety Guard & Pre-Flight Validator
 # ==============================================================================
-# GUARANTEES ZERO-BRICK RISK:
-# 1. Battery Check (>= 50% required to prevent mid-flash shutdown)
+# Risk reduction only: no script can guarantee zero brick risk on real hardware.
+# 1. Battery Check (>= 30% required to prevent mid-flash shutdown)
 # 2. Architecture & Chipset Sanity Verification (ARM64-v8a only)
 # 3. Automated Stock Partition Backup before writing a single byte
 # 4. A/B Slot Fail-Safe Isolation (Stock OS preserved untouched on Slot A)
@@ -13,10 +13,18 @@
 
 set -euo pipefail
 
-# Ensure ADB can create its auth keys in persistent directory
-export ANDROID_USER_HOME="${ANDROID_USER_HOME:-/home/user/libredroid-os/.adb}"
-export ANDROID_SDK_HOME="${ANDROID_SDK_HOME:-/home/user/libredroid-os/.adb}"
-export HOME="${HOME:-/home/user/libredroid-os/.adb}"
+ACK_BATTERY=0
+for arg in "$@"; do
+    case "$arg" in
+        --ack-battery) ACK_BATTERY=1 ;;
+        *) echo "Unknown option: $arg" >&2; exit 1 ;;
+    esac
+done
+
+# Ensure ADB can create its auth keys in a persistent directory
+ADB_HOME="${ANDROID_USER_HOME:-${HOME}/.adb}"
+export ANDROID_USER_HOME="$ADB_HOME"
+export ANDROID_SDK_HOME="$ADB_HOME"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -24,6 +32,8 @@ BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
 BOLD='\033[1m'
 NC='\033[0m'
+
+die() { echo -e "${RED}xx ${*}${NC}" >&2; exit 1; }
 
 echo -e "${BLUE}${BOLD}==================================================================${NC}"
 echo -e "${GREEN}${BOLD}  🛡️  LibreDroid Bare-Metal Hardware Safety Guard${NC}"
@@ -55,7 +65,13 @@ if [ -n "$BATTERY_LEVEL" ]; then
     fi
     echo -e "  ✔ Battery reserve is SAFE for bare-metal operations."
 else
-    echo -e "  ℹ Note: Battery check bypassed (device in bootloader mode or unattached). Ensure device is charged."
+    if [ "$ACK_BATTERY" -eq 1 ]; then
+        echo -e "  ℹ Battery level unavailable; operator explicitly acknowledged (--ack-battery)."
+    else
+        echo -e "${RED}${BOLD}SAFETY STOP:${NC} Battery level cannot be read in bootloader mode."
+        echo -e "Charge above ${BATTERY_MIN:-30}% and re-run with --ack-battery."
+        exit 1
+    fi
 fi
 
 # 2. CPU ARCHITECTURE & CHIPSET VERIFICATION
@@ -134,49 +150,37 @@ if command -v adb &>/dev/null && timeout 2 adb devices 2>/dev/null | grep -q "de
     timeout 5 adb shell rm -f /data/local/tmp/vbmeta.img 2>/dev/null || true
 fi
 
-# 5. GENERATE 1-CLICK EMERGENCY ROLLBACK SCRIPT
-echo -e "\n${BOLD}[Safety Guard 5/6] Generating 1-Click Emergency Rollback Tool...${NC}"
+# 5. VERIFY THE EMERGENCY ROLLBACK TOOL (never overwrite it with a stub)
+echo -e "\n${BOLD}[Safety Guard 5/6] Verifying Emergency Rollback Tool...${NC}"
 EMERGENCY_SCRIPT="installer/emergency-restore.sh"
+[ -x "$EMERGENCY_SCRIPT" ] || die "Missing executable rollback tool: $EMERGENCY_SCRIPT"
+grep -q "firmware_sources.py" "$EMERGENCY_SCRIPT" || die "Rollback tool does not use verified local stock images."
+echo -e "  ✔ Rollback tool present: ${GREEN}${EMERGENCY_SCRIPT}${NC}"
+echo -e "    Usage: ${YELLOW}./installer/emergency-restore.sh <device> [--dry-run]${NC}"
 
-cat << EOF > "$EMERGENCY_SCRIPT"
-#!/bin/bash
-# ==============================================================================
-# LibreDroid OS — 1-Click Instant Hardware Rollback
-# Restores stock OS slot and re-locks hardware safely
-# ==============================================================================
-set -e
-echo "=== Restoring Original Stock Android Slot ==="
-
-if ! command -v fastboot &>/dev/null; then
-    echo "Error: fastboot binary required."
-    exit 1
-fi
-
-echo "Switching active hardware slot back to original working slot ($CURRENT_SLOT)..."
-fastboot set_active ${CURRENT_SLOT:-a} 2>/dev/null || true
-
-if [ -f "${BACKUP_DIR}/vbmeta.img" ]; then
-    echo "Restoring original vbmeta signature..."
-    fastboot flash vbmeta "${BACKUP_DIR}/vbmeta.img" 2>/dev/null || true
-fi
-
-echo "Rebooting device back into original factory Android..."
-fastboot reboot
-echo "✔ ROLLBACK COMPLETE: Your phone has returned to its stock OS safely."
-EOF
-
-chmod +x "$EMERGENCY_SCRIPT"
-echo -e "  ✔ Rollback script created at: ${GREEN}${EMERGENCY_SCRIPT}${NC}"
-echo -e "    (If anything fails, run: ${YELLOW}./installer/emergency-restore.sh${NC})"
-
-# 6. ANTI-ROLLBACK (ARB) & VENDOR HAL SHIELD FINAL VERIFICATION
+# 6. REAL FINAL CHECKS (no printed guarantees)
 echo -e "\n${BOLD}[Safety Guard 6/6] Final Hardware Shield Verification...${NC}"
-echo -e "  [✔] ${GREEN}/boot (Snapdragon/MediaTek Kernel)${NC}      --> LOCKED & PROTECTED"
-echo -e "  [✔] ${GREEN}/vendor (Camera, VoLTE, Display HAL)${NC}   --> LOCKED & PROTECTED"
-echo -e "  [✔] ${GREEN}/radio & /modem (Cellular Baseband)${NC}     --> LOCKED & PROTECTED"
-echo -e "  [✔] ${GREEN}Original Working Slot (${CURRENT_SLOT:-a})${NC}             --> LOCKED & PROTECTED"
-echo -e "  [⚡] ${YELLOW}Target Flash Slot (${TARGET_SLOT})${NC}                --> AUTHORIZED FOR LIBREDROID"
+GUARD_FAILED=0
+if [ -n "$CURRENT_SLOT" ] && [ "$CURRENT_SLOT" = "${TARGET_SLOT#system_}" ]; then
+    echo -e "  ${RED}FAIL:${NC} target slot equals the active slot; no failsafe remains."
+    GUARD_FAILED=1
+else
+    echo -e "  ✔ Target slot is distinct from active slot (${CURRENT_SLOT:-unknown})."
+fi
+if [ -s "${BACKUP_DIR}/fastboot_variables.txt" ]; then
+    echo -e "  ✔ Fastboot partition variables backed up."
+else
+    echo -e "  ${YELLOW}WARN:${NC} no fastboot variables were captured."
+fi
+if grep -qE 'flash (vendor|radio|modem|nvram|nvdata|protect)' scripts/flash-libremobile.sh; then
+    echo -e "  ${RED}FAIL:${NC} installer writes vendor/modem/NVRAM partitions."
+    GUARD_FAILED=1
+else
+    echo -e "  ✔ Installer does not write vendor, radio or NVRAM partitions."
+fi
+[ "$GUARD_FAILED" -eq 0 ] || die "Safety guard checks failed; do not flash."
 
-echo -e "\n${GREEN}${BOLD}✔ ALL 6 SAFETY GUARDS PASSED.${NC}"
-echo -e "Bare-metal flashing can proceed with ${GREEN}ZERO risk of permanent bricking${NC}."
+echo -e "\n${YELLOW}${BOLD}⚠ PRE-FLIGHT CHECKS COMPLETED.${NC}"
+echo -e "Residual risk remains: firmware bugs, bad cables and power loss can still brick a device."
+echo -e "Back up your stock images yourself and verify each flashed partition."
 echo "TARGET_SLOT=${TARGET_SLOT}" > /tmp/libredroid_target_slot.env

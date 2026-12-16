@@ -1,0 +1,21 @@
+# Step 64 check — Android misc bootloader_control & mobile fail-closed (no /var/lib/lrd fallback)
+UTC: 2026-12-16T15:29:18Z
+--- Check 1: mobile target refuses /var/lib/lrd fallback when misc partition is absent ---
+LRD_TARGET_MOBILE=1 rc=1 (lrd-bootcount: mobile/strict target requires /dev/block/by-name/misc; refusing /var/lib/lrd fallback)
+--require-misc rc=1 (lrd-bootcount: mobile/strict target requires /dev/block/by-name/misc; refusing /var/lib/lrd fallback)
+--- Check 2: arm slot b (tries=3) updates misc offset 2048 BLMC + slot_suffix=_b ---
+armed slot b: tries=3 success=0 — bootloader will fall back after 3 failed boots
+{"slots":2,"current":"a","slot_suffix":"_b","backend":"misc","recovery_tries":3,"slots_info":[{"slot":"a","success":1,"tries":0},{"slot":"b","success":0,"tries":3}]}
+--- Check 3: 3 simulated failed boots decrement tries -> 0 and roll misc slot_suffix back to _a ---
+slot b: decremented tries=2 success=0
+slot b: decremented tries=1 success=0
+slot b exhausted retry count! Rolling back to slot a
+3rd decrement exit=10 (expected 10 = rollback)
+{"slots":2,"current":"a","slot_suffix":"_a","backend":"misc","recovery_tries":3,"slots_info":[{"slot":"a","success":1,"tries":0},{"slot":"b","success":0,"tries":0}]}
+--- Check 4: verify BLMC magic and CRC32-LE at byte offset 2048 of misc partition ---
+offset=2048 magic=b'BLMC' ver=1 slot_suffix=b'_a\x00\x00' crc_ok=True
+--- Check 5: mark-success restores slot a ---
+slot a marked successful — countdown cancelled
+{"slots":2,"current":"a","slot_suffix":"_a","backend":"misc","recovery_tries":3,"slots_info":[{"slot":"a","success":1,"tries":0},{"slot":"b","success":0,"tries":0}]}
+
+PASS: lrd-bootcount uses Android misc offset-2048 BLMC, flips slot_suffix on retry exhaustion, and refuses /var/lib/lrd fallback on mobile.

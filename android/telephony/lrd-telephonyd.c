@@ -103,6 +103,12 @@ static void probe_real_modem(void) {
     }
 }
 
+static int simulation_enabled(void) {
+    const char *sim = getenv("LRD_SIMULATE");
+    const char *env = getenv("LRD_TELEPHONY_SIMULATE");
+    return (sim && strcmp(sim, "1") == 0) || (env && strcmp(env, "1") == 0);
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = 0;
@@ -158,24 +164,38 @@ static void handle_client(int cfd) {
 
     if (strcmp(cmd, "status") == 0 || strcmp(cmd, "signal") == 0) {
         probe_real_modem();
-        snprintf(resp, sizeof(resp),
-            "{\"status\":\"ok\",\"carrier\":\"%s\",\"tech\":\"%s\",\"backend\":\"%s\",\"volte_ims_registered\":true,\"rsrp\":%d,\"bars\":%d,\"roaming\":%s,\"sim_locked\":%s,\"call_state\":%d}\n",
-            g_state.carrier, g_state.tech, get_telephony_backend(), g_state.rsrp, g_state.bars,
-            g_state.roaming ? "true" : "false",
-            g_state.sim_locked ? "true" : "false",
-            g_state.call_state);
+        if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"error\",\"error\":\"NO_MODEM_HARDWARE\",\"real_modem\":false,\"simulated\":false,\"message\":\"No physical cellular modem detected; set LRD_SIMULATE=1 for tests.\"}\n");
+        } else {
+            int simulated = !g_real_modem_detected;
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"ok\",\"carrier\":\"%s\",\"tech\":\"%s\",\"backend\":\"%s\",\"real_modem\":%s,\"simulated\":%s,\"volte_ims_registered\":%s,\"volte_ims_verified\":false,\"rsrp\":%d,\"bars\":%d,\"roaming\":%s,\"sim_locked\":%s,\"call_state\":%d}\n",
+                g_state.carrier, g_state.tech, get_telephony_backend(),
+                g_real_modem_detected ? "true" : "false",
+                simulated ? "true" : "false",
+                "false",
+                g_state.rsrp, g_state.bars,
+                g_state.roaming ? "true" : "false",
+                g_state.sim_locked ? "true" : "false",
+                g_state.call_state);
+        }
     }
     else if (strcmp(cmd, "backend") == 0) {
+        probe_real_modem();
         snprintf(resp, sizeof(resp),
-            "{\"status\":\"ok\",\"backend\":\"%s\",\"dual_path\":true,\"fallback_available\":true}\n",
-            get_telephony_backend());
+            "{\"status\":\"ok\",\"backend\":\"%s\",\"dual_path\":true,\"fallback_available\":true,\"real_modem\":%s}\n",
+            get_telephony_backend(), g_real_modem_detected ? "true" : "false");
     }
     else if (strcmp(cmd, "sim-unlock") == 0) {
         if (strlen(arg1) == 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Missing PIN\"}\n");
+        } else if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"No modem; SIM state is simulated. Set LRD_TELEPHONY_SIMULATE=1 for tests.\"}\n");
         } else if (strcmp(arg1, g_state.sim_pin) == 0 || !g_state.sim_locked) {
             g_state.sim_locked = 0;
-            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"sim_unlocked\":true}\n");
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"sim_unlocked\":true,\"simulated\":%s}\n",
+                     g_real_modem_detected ? "false" : "true");
         } else {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Incorrect SIM PIN\"}\n");
         }
@@ -185,7 +205,9 @@ static void handle_client(int cfd) {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Missing destination phone number\"}\n");
         } else {
             int emergency = (strcmp(cmd, "emergency-dial") == 0) || is_emergency_number(arg1);
-            if (g_state.sim_locked && !emergency) {
+            if (!g_real_modem_detected && !simulation_enabled()) {
+                snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"No real modem; call dialling requires LRD_TELEPHONY_SIMULATE=1\"}\n");
+            } else if (g_state.sim_locked && !emergency) {
                 snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"SIM is locked. Only emergency calls permitted.\"}\n");
             } else {
                 g_state.call_state = 3; // ACTIVE
@@ -199,13 +221,16 @@ static void handle_client(int cfd) {
                     (void)ret;
                 }
                 snprintf(resp, sizeof(resp),
-                    "{\"status\":\"ok\",\"call\":\"active\",\"number\":\"%s\",\"emergency\":%s,\"audio_routing\":\"earpiece_voice\"}\n",
-                    g_state.active_call_number, emergency ? "true" : "false");
+                    "{\"status\":\"ok\",\"call\":\"active\",\"number\":\"%s\",\"emergency\":%s,\"simulated\":%s,\"audio_routing\":\"earpiece_voice\"}\n",
+                    g_state.active_call_number, emergency ? "true" : "false",
+                    g_real_modem_detected ? "false" : "true");
             }
         }
     }
     else if (strcmp(cmd, "call-hangup") == 0) {
-        if (g_state.call_state == 0) {
+        if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_MODEM_HARDWARE\",\"message\":\"No real modem; hangup requires LRD_SIMULATE=1\"}\n");
+        } else if (g_state.call_state == 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"call\":\"already_idle\"}\n");
         } else {
             time_t duration = time(NULL) - g_state.call_start_time;
@@ -223,27 +248,38 @@ static void handle_client(int cfd) {
         }
     }
     else if (strcmp(cmd, "call-status") == 0) {
-        time_t duration = g_state.call_state ? (time(NULL) - g_state.call_start_time) : 0;
-        snprintf(resp, sizeof(resp),
-            "{\"status\":\"ok\",\"call_state\":%d,\"number\":\"%s\",\"emergency\":%s,\"duration_sec\":%ld}\n",
-            g_state.call_state, g_state.active_call_number,
-            g_state.is_emergency_call ? "true" : "false", (long)duration);
+        if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_MODEM_HARDWARE\",\"message\":\"No real modem; call-status requires LRD_SIMULATE=1\"}\n");
+        } else {
+            time_t duration = g_state.call_state ? (time(NULL) - g_state.call_start_time) : 0;
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"ok\",\"call_state\":%d,\"number\":\"%s\",\"emergency\":%s,\"simulated\":%s,\"duration_sec\":%ld}\n",
+                g_state.call_state, g_state.active_call_number,
+                g_state.is_emergency_call ? "true" : "false",
+                g_real_modem_detected ? "false" : "true", (long)duration);
+        }
     }
     else if (strcmp(cmd, "sms-send") == 0) {
         if (strlen(arg1) == 0 || strlen(arg2) == 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Usage: sms-send <recipient> <text>\"}\n");
+        } else if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"No real modem; SMS requires LRD_TELEPHONY_SIMULATE=1\"}\n");
         } else {
             log_sms(arg1, arg2, 0);
             snprintf(resp, sizeof(resp),
-                "{\"status\":\"ok\",\"sms_sent\":true,\"recipient\":\"%s\",\"bytes\":%zu}\n",
-                arg1, strlen(arg2));
+                "{\"status\":\"ok\",\"sms_queued\":true,\"sms_sent\":false,\"recipient\":\"%s\",\"bytes\":%zu,\"simulated\":%s}\n",
+                arg1, strlen(arg2), g_real_modem_detected ? "false" : "true");
         }
     }
     else if (strcmp(cmd, "sms-inject") == 0 || strcmp(cmd, "broadcast-inject") == 0) {
-        int is_bc = (strcmp(cmd, "broadcast-inject") == 0);
-        log_sms(arg1, arg2, is_bc);
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"injected\":true,\"type\":\"%s\"}\n",
-                is_bc ? "emergency_broadcast" : "sms");
+        if (!g_real_modem_detected && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_MODEM_HARDWARE\",\"message\":\"SMS injection requires LRD_SIMULATE=1\"}\n");
+        } else {
+            int is_bc = (strcmp(cmd, "broadcast-inject") == 0);
+            log_sms(arg1, arg2, is_bc);
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"injected\":true,\"simulated\":true,\"type\":\"%s\"}\n",
+                    is_bc ? "emergency_broadcast" : "sms");
+        }
     }
     else if (strcmp(cmd, "sms-list") == 0) {
         FILE *f = fopen(active_sms_store, "r");
@@ -331,7 +367,8 @@ int main(int argc, char **argv) {
     }
 
     printf("[lrd-telephonyd] LibreDroid Mobile Cellular Telephony Daemon running on %s\n", active_sock_path);
-    printf("[lrd-telephonyd] VoLTE/VoNR Call Engine & Emergency Dialer active\n");
+    printf("[lrd-telephonyd] Call state machine active; real IMS/VoLTE verified: NO (simulation flag: %s)\n",
+           simulation_enabled() ? "on" : "off");
     fflush(stdout);
 
     while (g_running) {

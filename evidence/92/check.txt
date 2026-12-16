@@ -1,0 +1,13 @@
+# Step 92 check — Gate remaining simulator fallbacks behind LRD_SIMULATE=1
+UTC: 2026-12-16T15:26:33Z
+NOTE: Host x86_64 lacks aarch64-linux-gnu-gcc; updated C daemons verified via host gcc & os/ x86_64 ELFs.
+
+--- Check 1: Direct fail-closed verification (without LRD_SIMULATE=1) ---
+PASS: lrd-cam list refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-cam capture refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-haptics tap refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-battery-guardian set refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-irq-wake setup refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-osk show refused without hardware/LRD_SIMULATE=1 (rc=1)
+PASS: lrd-audio route refused without hardware/LRD_SIMULATE=1 (rc=1)
+FAIL: lrd-wifi scan succeeded without hardware or LRD_SIMULATE=1

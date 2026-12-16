@@ -28,7 +28,16 @@ need(){ command -v "$1" >/dev/null || die "missing $1"; }
 
 # ---------- format: LUKS2 header, then the payload, then verity inside it ----------
 do_format() {
-  local img="$1" slot="${2:-a}" passfile="${3:-}"
+  local img="$1"; shift || true
+  local slot="a" passfile=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --slot) slot="${2:?--slot requires a value}"; shift 2 ;;
+      --passphrase-file|--key-file) passfile="${2:?--passphrase-file requires a path}"; shift 2 ;;
+      a|b) slot="$1"; shift ;;
+      *) [ -z "$passfile" ] && [ -f "$1" ] && passfile="$1"; shift ;;
+    esac
+  done
   need cryptsetup; need veritysetup
   [ -f "$img" ] || die "no such file: $img"
 
@@ -112,8 +121,92 @@ do_format() {
   say "metadata $meta"
 }
 
+do_format_data() {
+  local target="${1:?dev_or_img}"; shift || true
+  local passfile="" label="LRD-DATA" mapper="lrd-data" backup="" do_mkfs=1 keep_open=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --passphrase-file|--key-file) passfile="${2:?}"; shift 2 ;;
+      --label) label="${2:?}"; shift 2 ;;
+      --mapper) mapper="${2:?}"; shift 2 ;;
+      --header-backup) backup="${2:?}"; shift 2 ;;
+      --no-mkfs) do_mkfs=0; shift ;;
+      --keep-open) keep_open=1; shift ;;
+      *) shift ;;
+    esac
+  done
+  need cryptsetup
+  [ -e "$target" ] || die "no such block device or image: $target"
+
+  local pbkdf_mem="${LRD_LUKS_MEMORY:-262144}"
+  local pbkdf_par="${LRD_LUKS_PARALLEL:-4}"
+  local fmt=(--type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256
+             --pbkdf argon2id --pbkdf-memory "$pbkdf_mem" --pbkdf-parallel "$pbkdf_par"
+             --batch-mode -q)
+
+  say "formatting LUKS2 data container on $target (cipher=aes-xts-plain64, pbkdf=argon2id)"
+  if [ -n "$passfile" ]; then
+    cryptsetup "${fmt[@]}" luksFormat "$target" --key-file "$passfile"
+  else
+    cryptsetup "${fmt[@]}" luksFormat "$target"
+  fi
+
+  if [ -n "$backup" ]; then
+    mkdir -p "$(dirname "$backup")"
+    cryptsetup luksHeaderBackup "$target" --header-backup-file "$backup"
+    say "LUKS2 data header backed up to $backup"
+  fi
+
+  if [ "$do_mkfs" = 1 ] || [ "$keep_open" = 1 ]; then
+    if [ -n "$passfile" ]; then
+      cryptsetup open "$target" "$mapper" --key-file "$passfile"
+    else
+      cryptsetup open "$target" "$mapper"
+    fi
+    if [ "$do_mkfs" = 1 ]; then
+      need mkfs.ext4
+      mkfs.ext4 -q -F -L "$label" "/dev/mapper/$mapper"
+    fi
+    if [ "$keep_open" = 0 ]; then
+      cryptsetup close "$mapper"
+    fi
+  fi
+  say "LUKS2 data container ready: $target"
+}
+
+do_open_data() {
+  local target="${1:?dev_or_img}"; shift || true
+  local mapper="lrd-data" passfile=""
+  if [ $# -gt 0 ] && [[ "${1:-}" != --* ]]; then
+    mapper="$1"; shift
+  fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --passphrase-file|--key-file) passfile="${2:?}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  need cryptsetup
+  [ -e "$target" ] || die "no such block device or image: $target"
+  cryptsetup isLuks "$target" 2>/dev/null || die "$target is not a LUKS2 container"
+  if [ -e "/dev/mapper/$mapper" ]; then
+    say "LUKS2 data mapping already active: /dev/mapper/$mapper"
+    return 0
+  fi
+  if [ -n "$passfile" ]; then
+    cryptsetup open "$target" "$mapper" --key-file "$passfile"
+  else
+    cryptsetup open "$target" "$mapper"
+  fi
+  [ -e "/dev/mapper/$mapper" ] || die "LUKS2 mapping /dev/mapper/$mapper did not appear"
+  say "LUKS2 data unlocked: /dev/mapper/$mapper"
+}
+
 case "${1:-status}" in
-format) do_format "${2:?img}" "${4:-a}" "${5:-}" ;;
+format) shift; do_format "${1:?img}" "$@" ;;
+format-data) shift; do_format_data "$@" ;;
+open-data) shift; do_open_data "$@" ;;
+close-data) cryptsetup close "${2:-lrd-data}" ;;
 open)
   img="${2:?img}"; name="${3:?name}"; passfile=""
   for a in "$@"; do [ "$a" = --passphrase-file ] && passfile=1; done
@@ -124,13 +217,17 @@ open)
   ;;
 close) cryptsetup close "${2:?name}" ;;
 status)
-  echo "layout: luks2 outer, dm-verity inner (hashes plaintext)"
+  echo "layout: luks2 outer, dm-verity inner (rootfs); luks2 aes-xts-plain64 argon2id (data)"
   for s in a b; do
     m="$STORE/verity/lrd-verity_${s}.json"
     [ -f "$m" ] || continue
     echo "slot $s: $(jq -r '"\(.layout)  rootfs=\(.imageBytes)  rootHash=\(.rootHash[0:16])…  luksHdr=\(.luksHeaderSize)"' "$m")"
     if cryptsetup isLuks --header "$(jq -r .imagePath // "" "$m" 2>/dev/null)" 2>/dev/null; then :; fi
   done
+  if command -v dmsetup >/dev/null 2>&1; then
+    echo "active dm-crypt mappings:"
+    dmsetup ls --target crypt 2>/dev/null || echo "  (none or no dm privilege)"
+  fi
   echo
   echo "integrity mode: ${LRD_LUKS_INTEGRITY:-0} (1 = dm-integrity inside LUKS)"
   ;;
@@ -158,5 +255,5 @@ reseal)
   openssl dgst -sha256 -sign "$KEYS/verity.key.pem" -out "$meta.sig" "$meta"
   say "resealed: $rh"
   ;;
-*) echo "usage: lrd-crypt {format <img> [slot]|open <img> <name> [--passphrase-file f]|close <name>|reseal <img> <meta>|header-backup <img> <out>|status}"; exit 2 ;;
+*) echo "usage: lrd-crypt {format <img> [slot]|format-data <dev> [opts]|open-data <dev> [name] [opts]|close-data [name]|open <img> <name> [--passphrase-file f]|close <name>|reseal <img> <meta>|header-backup <img> <out>|status}"; exit 2 ;;
 esac

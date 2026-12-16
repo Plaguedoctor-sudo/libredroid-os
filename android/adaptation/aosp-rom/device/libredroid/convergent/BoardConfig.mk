@@ -15,5 +15,5 @@ TARGET_NO_KERNEL := false
 BOARD_SYSTEMIMAGE_PARTITION_TYPE := ext4
 BOARD_USERDATAIMAGE_PARTITION_TYPE := f2fs
 
-# Sepolicy & Sandboxing
-BOARD_VENDOR_SEPOLICY_DIRS += os/arm/aosp-rom/sepolicy
+# Sepolicy & Sandboxing (AOSP convergent target only; Debian/Halium rootfs uses AppArmor)
+BOARD_VENDOR_SEPOLICY_DIRS += android/adaptation/aosp-rom/sepolicy

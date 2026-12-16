@@ -1,0 +1,206 @@
+FATAL: missing /newroot/sbin/init
+--- /sys/class/udc ---
+/sys/class/udc:
+total 0
+drwxr-xr-x    2 0        0                0 Jan  1 05:38 .
+drwxr-xr-x   81 0        0                0 Jan  1 05:38 ..
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 dummy_udc.0 -> ../../devices/platform/dummy_udc.0/udc/dummy_udc.0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 musb-hdrc -> ../../devices/platform/soc/mt_usb/musb-hdrc/udc/musb-hdrc
+
+/sys/devices/platform/soc/mt_usb:
+total 0
+drwxr-xr-x    5 0        0                0 Jan  1 05:38 .
+drwxr-xr-x  290 0        0                0 Jan  1 05:38 ..
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 driver -> ../../../../bus/platform/drivers/mt_usb
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 driver_override
+-r--r--r--    1 0        0             4096 Jan  1 05:38 modalias
+drwxr-xr-x    6 0        0                0 Jan  1 05:38 musb-hdrc
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 of_node -> ../../../../firmware/devicetree/base/soc/usb0@11200000
+drwxr-xr-x    2 0        0                0 Jan  1 05:38 power
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 saving
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 subsystem -> ../../../../bus/platform
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:phy:phy-soc:usb-phy@11f40000.0 -> ../../../virtual/devlink/phy:phy-soc:usb-phy@11f40000.0--platform:11200000.usb0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:platform:10000000.syscon -> ../../../virtual/devlink/platform:10000000.syscon--platform:11200000.usb0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:platform:10001000.syscon -> ../../../virtual/devlink/platform:10001000.syscon--platform:11200000.usb0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:platform:1000c000.syscon -> ../../../virtual/devlink/platform:1000c000.syscon--platform:11200000.usb0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:platform:soc:usb-phy@11f40000 -> ../../../virtual/devlink/platform:soc:usb-phy@11f40000--platform:11200000.usb0
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 uevent
+drwxr-xr-x    3 0        0                0 Jan  1 05:38 usb_role
+
+/sys/devices/platform/soc/mt_usb/musb-hdrc:
+total 0
+drwxr-xr-x    6 0        0                0 Jan  1 05:38 .
+drwxr-xr-x    5 0        0                0 Jan  1 05:38 ..
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 cmode
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 driver -> ../../../../../bus/platform/drivers/musb-hdrc
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 driver_override
+drwxr-xr-x    4 0        0                0 Jan  1 05:38 gadget
+-r--r--r--    1 0        0             4096 Jan  1 05:38 modalias
+-r--r--r--    1 0        0             4096 Jan  1 05:38 pools
+drwxr-xr-x    2 0        0                0 Jan  1 05:38 power
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 subsystem -> ../../../../../bus/platform
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:regulator:regulator.17 -> ../../../../virtual/devlink/regulator:regulator.17--platform:musb-hdrc
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 supplier:regulator:regulator.32 -> ../../../../virtual/devlink/regulator:regulator.32--platform:musb-hdrc
+drwxr-xr-x    3 0        0                0 Jan  1 05:38 udc
+-rw-r--r--    1 0        0             4096 Jan  1 05:38 uevent
+drwxr-xr-x    5 0        0                0 Jan  1 05:38 usb2
+cmode=1 role=
+--- /sys/block ---
+/dev/mapper:
+total 0
+drwxr-xr-x    2 0        0               80 Jan  1 05:38 .
+drwxr-xr-x   12 0        0             3400 Jan  1 05:38 ..
+crw-rw----    1 0        0          10, 236 Jan  1 05:38 control
+brw-rw----    1 0        0         254,   0 Jan  1 05:38 lrdroot-b
+
+/sys/block:
+total 0
+drwxr-xr-x    2 0        0                0 Jan  1 05:38 .
+dr-xr-xr-x   13 0        0                0 Jan  1  1970 ..
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 dm-0 -> ../devices/virtual/block/dm-0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop0 -> ../devices/virtual/block/loop0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop1 -> ../devices/virtual/block/loop1
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop10 -> ../devices/virtual/block/loop10
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop11 -> ../devices/virtual/block/loop11
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop12 -> ../devices/virtual/block/loop12
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop13 -> ../devices/virtual/block/loop13
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop14 -> ../devices/virtual/block/loop14
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop15 -> ../devices/virtual/block/loop15
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop2 -> ../devices/virtual/block/loop2
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop3 -> ../devices/virtual/block/loop3
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop4 -> ../devices/virtual/block/loop4
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop5 -> ../devices/virtual/block/loop5
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop6 -> ../devices/virtual/block/loop6
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop7 -> ../devices/virtual/block/loop7
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop8 -> ../devices/virtual/block/loop8
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 loop9 -> ../devices/virtual/block/loop9
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram0 -> ../devices/virtual/block/ram0
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram1 -> ../devices/virtual/block/ram1
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram10 -> ../devices/virtual/block/ram10
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram11 -> ../devices/virtual/block/ram11
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram12 -> ../devices/virtual/block/ram12
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram13 -> ../devices/virtual/block/ram13
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram14 -> ../devices/virtual/block/ram14
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram15 -> ../devices/virtual/block/ram15
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram2 -> ../devices/virtual/block/ram2
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram3 -> ../devices/virtual/block/ram3
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram4 -> ../devices/virtual/block/ram4
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram5 -> ../devices/virtual/block/ram5
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram6 -> ../devices/virtual/block/ram6
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram7 -> ../devices/virtual/block/ram7
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram8 -> ../devices/virtual/block/ram8
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 ram9 -> ../devices/virtual/block/ram9
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 sda -> ../devices/platform/soc/11270000.ufshci/host0/target0:0:0/0:0:0:0/block/sda
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 sdb -> ../devices/platform/soc/11270000.ufshci/host0/target0:0:0/0:0:0:1/block/sdb
+lrwxrwxrwx    1 0        0                0 Jan  1 05:38 sdc -> ../devices/platform/soc/11270000.ufshci/host0/target0:0:0/0:0:0:2/block/sdc
+--- /proc/modules ---
+mtk_pd_charging 40960 0 - Live 0xffffffd7532fa000
+tcpci_late_sync 16384 0 [permanent], Live 0xffffffd75322d000
+rt_pd_manager 20480 0 - Live 0xffffffd753227000
+mtk_chg_type_det 20480 0 - Live 0xffffffd753259000
+extcon_mtk_usb 20480 0 - Live 0xffffffd75320f000
+musb_main 16384 0 - Live 0xffffffd753160000
+musb_boost 28672 0 - Live 0xffffffd753237000
+mt6358_battery 413696 0 - Live 0xffffffd7536d9000
+oplus_chg 3301376 3 mtk_pd_charging,extcon_mtk_usb,mt6358_battery, Live 0xffffffd75331f000
+musb_hdrc 364544 4 musb_main,musb_boost,oplus_chg, Live 0xffffffd7532a0000
+tcpc_wusb3801x 32768 1 oplus_chg, Live 0xffffffd75321e000
+tcpc_sgm7220 28672 1 oplus_chg, Live 0xffffffd753216000
+tcpc_mt6375 49152 1 oplus_chg, Live 0xffffffd753192000
+mt6375_charger 86016 3 oplus_chg, Live 0xffffffd753281000
+pmic_lbat_service 28672 1 mt6358_battery, Live 0xffffffd753274000
+olc 28672 1 oplus_chg, Live 0xffffffd75326c000
+oplus_bsp_fw_update 16384 1 oplus_chg, Live 0xffffffd753170000
+kernel_fb 24576 1 oplus_chg, Live 0xffffffd753265000
+mtk_charger_algorithm_class 20480 2 mtk_pd_charging,oplus_chg, Live 0xffffffd7530d1000
+charger_class 61440 3 mtk_pd_charging,oplus_chg,mt6375_charger, Live 0xffffffd753249000
+adapter_class 24576 2 mtk_pd_charging,oplus_chg, Live 0xffffffd753242000
+tcpc_class 446464 10 tcpci_late_sync,rt_pd_manager,mtk_chg_type_det,extcon_mtk_usb,oplus_chg,musb_hdrc,tcpc_wusb3801x,tcpc_sgm7220,tcpc_mt6375,mt6375_charger, Live 0xffffffd7531a1000
+pd_dbg_info 16384 2 tcpc_mt6375,tcpc_class, Live 0xffffffd753147000
+phy_mtk_tphy 110592 1 - Live 0xffffffd753176000
+phy_generic 16384 2 musb_hdrc, Live 0xffffffd753142000
+mtk_pmic_keys 16384 0 - Live 0xffffffd7530eb000
+mtk_kpd 36864 1 mtk_pmic_keys, Live 0xffffffd753166000
+emi 49152 0 [permanent], Live 0xffffffd753153000
+emi_mpu 28672 1 emi,[permanent], Live 0xffffffd7530b6000
+mtk_dvfsrc_helper 139264 0 - Live 0xffffffd75311f000
+reset_ti_syscon 16384 3 - Live 0xffffffd752fe8000
+clkbuf 122880 0 - Live 0xffffffd753100000
+mt6368_regulator 32768 1 oplus_chg, Live 0xffffffd7530ad000
+rt5133_regulator 24576 0 - Live 0xffffffd753066000
+extdev_io_class 16384 1 rt5133_regulator, Live 0xffffffd752fd7000
+mt6375_auxadc 24576 0 - Live 0xffffffd752fc0000
+mt6375_adc 16384 0 - Live 0xffffffd752f80000
+mt6375 20480 0 - Live 0xffffffd7530fa000
+industrialio_triggered_buffer 16384 1 mt6375_adc, Live 0xffffffd7530f5000
+kfifo_buf 16384 1 industrialio_triggered_buffer, Live 0xffffffd7530f0000
+mt635x_auxadc 28672 0 - Live 0xffffffd7530e3000
+mt6577_auxadc 32768 0 - Live 0xffffffd7530da000
+i2c_mt65xx 61440 0 - Live 0xffffffd7530c1000
+ufs_mediatek_mod 208896 0 - Live 0xffffffd753079000
+phy_mtk_ufs 28672 0 - Live 0xffffffd753071000
+ufs_mediatek_dbg 32768 1 ufs_mediatek_mod, Live 0xffffffd753025000
+rpmb 20480 1 ufs_mediatek_mod, Live 0xffffffd752ee6000
+blocktag 77824 1 ufs_mediatek_mod, Live 0xffffffd753052000
+device_info 28672 2 oplus_chg,ufs_mediatek_dbg,[permanent], Live 0xffffffd75304a000
+8250_mtk 28672 0 - Live 0xffffffd753042000
+mtk_boot_common 24576 3 oplus_chg,i2c_mt65xx,8250_mtk,[permanent], Live 0xffffffd752f60000
+mt6358_regulator 40960 4 - Live 0xffffffd753037000
+mtk_spmi_pmic 28672 0 - Live 0xffffffd75302f000
+spmi_mtk_pmif 73728 0 - Live 0xffffffd753012000
+regmap_spmi 16384 1 mtk_spmi_pmic, Live 0xffffffd752f16000
+rtc_mt6397 32768 1 - Live 0xffffffd752fab000
+mt6397 57344 0 - Live 0xffffffd753003000
+mtk_pmic_wrap 77824 0 - Live 0xffffffd752fef000
+mtk_uart_apdma 40960 0 - Live 0xffffffd752fdd000
+mtk_cqdma 36864 0 - Live 0xffffffd752fcd000
+mtk_slbc 20480 0 [permanent], Live 0xffffffd752fc7000
+mtk_icc_core 40960 0 - Live 0xffffffd752fb5000
+mtk_smi 147456 0 - Live 0xffffffd752f86000
+mtk_emi 32768 0 - Live 0xffffffd752f77000
+mtk_dvfsrc_devfreq 16384 0 - Live 0xffffffd752f72000
+mtk_dvfsrc_regulator 28672 2 - Live 0xffffffd752f6a000
+mtk_dvfsrc 69632 5 musb_boost,mtk_dvfsrc_helper,mtk_emi,mtk_dvfsrc_devfreq,mtk_dvfsrc_regulator, Live 0xffffffd752f4e000
+mtk_dramc 32768 1 mtk_dvfsrc_helper,[permanent], Live 0xffffffd752f40000
+tinysys_scmi 24576 1 - Live 0xffffffd752f35000
+mtk_tinysys_ipi 28672 0 - Live 0xffffffd752f28000
+mtk_rpmsg_mbox 20480 1 mtk_tinysys_ipi, Live 0xffffffd752f22000
+mtk_mbox_mailbox 20480 2 [permanent], Live 0xffffffd752f1c000
+mtk_mbox 36864 2 mtk_tinysys_ipi,mtk_rpmsg_mbox, Live 0xffffffd752f0c000
+pd_chk_mt6789 16384 0 - Live 0xffffffd752d2b000
+clk_chk_mt6789 24576 1 pd_chk_mt6789, Live 0xffffffd752f01000
+clk_bringup 16384 0 - Live 0xffffffd752ef9000
+mtk_scpsys_bringup 16384 0 - Live 0xffffffd752ef4000
+mtk_scpsys_mt6789 24576 0 - Live 0xffffffd752eed000
+mtk_scpsys 98304 2 mtk_dvfsrc,mtk_scpsys_mt6789, Live 0xffffffd752ecd000
+clk_mt6789_mfgcfg 16384 0 - Live 0xffffffd752ec8000
+clk_mt6789_vcodec 16384 0 - Live 0xffffffd752ec3000
+clk_mt6789_img 16384 0 - Live 0xffffffd752ebe000
+clk_mt6789_cam 16384 0 - Live 0xffffffd752de1000
+clk_mt6789_audiosys 16384 0 - Live 0xffffffd752eb9000
+clk_mt6789_impen 16384 0 - Live 0xffffffd752df5000
+clk_mt6789_disp_dsc 16384 0 - Live 0xffffffd752d89000
+clk_mt6789_bus 20480 0 - Live 0xffffffd752d83000
+clk_mt6789_i2c 16384 0 - Live 0xffffffd752d7e000
+clk_mt6789_mmsys 20480 0 - Live 0xffffffd752d78000
+clk_mt6789 40960 0 - Live 0xffffffd752dad000
+clk_common 348160 13 pd_chk_mt6789,clk_chk_mt6789,clk_mt6789_mfgcfg,clk_mt6789_vcodec,clk_mt6789_img,clk_mt6789_cam,clk_mt6789_audiosys,clk_mt6789_impen,clk_mt6789_disp_dsc,clk_mt6789_bus,clk_mt6789_i2c,clk_mt6789_mmsys,clk_mt6789, Live 0xffffffd752e63000
+pinctrl_mt6789 86016 7 [permanent], Live 0xffffffd752e4d000
+pinctrl_mtk_v2 98304 17 pinctrl_mt6789, Live 0xffffffd752e34000
+oplus_bootargs 16384 0 - Live 0xffffffd752e2c000
+oplus_project 28672 6 oplus_chg,mt6375_charger,mtk_kpd,i2c_mt65xx,device_info,pinctrl_mtk_v2,[permanent], Live 0xffffffd752e1f000
+buildvariant 16384 1 oplus_project, Live 0xffffffd752e17000
+oplusboot 20480 1 oplus_project, Live 0xffffffd752e0d000
+device_apc_mt6789 53248 0 - Live 0xffffffd752dfb000
+device_apc_common 57344 2 clk_chk_mt6789,device_apc_mt6789, Live 0xffffffd752de6000
+sec_rng 16384 0 - Live 0xffffffd752d26000
+mtk_wdt 24576 1 - Live 0xffffffd752dda000
+nvmem_mtk_devinfo 16384 0 - Live 0xffffffd752dd2000
+log_store 28672 0 - Live 0xffffffd752dc5000
+mtk_printk_ctrl 24576 0 - Live 0xffffffd752db9000
+aee_aed 86016 8 musb_hdrc,emi_mpu,mtk_dvfsrc_helper,ufs_mediatek_mod,spmi_mtk_pmif,mtk_smi,clk_common,device_apc_common, Live 0xffffffd752d97000
+mtk_disp_notify 16384 1 oplus_chg, Live 0xffffffd752d8e000
+mrdump 192512 3 ufs_mediatek_dbg,blocktag,aee_aed, Live 0xffffffd752d48000
+dbgtop_drm 24576 0 - Live 0xffffffd752d3d000
+bootprof 28672 0 - Live 0xffffffd752d30000
+mkp 57344 0 - Live 0xffffffd752d17000

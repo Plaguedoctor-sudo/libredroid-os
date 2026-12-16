@@ -43,31 +43,52 @@ assert_ok "lrd-settings hub exists and executable" test -x "$SETTINGS_HUB"
 assert_ok "Package manifest contains fprintd and libpam-fprintd" grep -q "fprintd" "$PKG_LIST"
 assert_ok "Package manifest contains systemd-timesyncd" grep -q "systemd-timesyncd" "$PKG_LIST"
 
-# Test Wi-Fi Manager
+# Fail-closed check without Wi-Fi/BT/Wayland hardware or LRD_SIMULATE=1
+test_settings_fail_closed() {
+    local rc=0
+    env -u LRD_SIMULATE "$WIFI_CTL" scan >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE "$BT_CTL" scan >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE -u WAYLAND_DISPLAY "$DISPLAY_CTL" scale 1.5 >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE "$SETTINGS_HUB" status >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+}
+assert_ok "Settings tools fail closed without real hardware or LRD_SIMULATE=1" test_settings_fail_closed
+
+export LRD_SIMULATE=1
+
+# Test Wi-Fi Manager (explicit LRD_SIMULATE=1)
 test_wifi() {
-    "$WIFI_CTL" scan | grep -q "SSID"
-    "$WIFI_CTL" connect "LibreDroid-TestNet" "Secret123" | grep -q "Successfully connected"
-    "$WIFI_CTL" portal | grep -q '"captive_portal":false'
-    "$WIFI_CTL" hotspot "TestHotspot" "Key999" | grep -q "active on 192.168.43.1"
-    "$WIFI_CTL" hotspot-stop | grep -q "deactivated"
+    local out
+    out=$("$WIFI_CTL" scan); echo "$out" | grep -q "SSID"
+    out=$("$WIFI_CTL" connect "LibreDroid-TestNet" "Secret123"); echo "$out" | grep -q "Successfully connected"
+    out=$("$WIFI_CTL" portal); echo "$out" | grep -q '"captive_portal":false'
+    out=$("$WIFI_CTL" hotspot "TestHotspot" "Key999"); echo "$out" | grep -q "active on 192.168.43.1"
+    out=$("$WIFI_CTL" hotspot-stop); echo "$out" | grep -q "deactivated"
 }
 assert_ok "Wi-Fi scanning, connection, captive portal check, and hotspot tethering" test_wifi
 
 # Test Bluetooth Manager
 test_bluetooth() {
-    "$BT_CTL" scan | grep -q "Device"
-    "$BT_CTL" pair "00:1A:7D:DA:71:13" | grep -q "Successfully paired"
-    "$BT_CTL" profile "00:1A:7D:DA:71:13" hfp | grep -q "profile set to: hfp"
-    "$BT_CTL" profile "00:1A:7D:DA:71:13" a2dp | grep -q "profile set to: a2dp"
-    "$BT_CTL" status | grep -q "a2dp_sink"
+    local out
+    out=$("$BT_CTL" scan); echo "$out" | grep -q "Device"
+    out=$("$BT_CTL" pair "00:1A:7D:DA:71:13"); echo "$out" | grep -q "Successfully paired"
+    out=$("$BT_CTL" profile "00:1A:7D:DA:71:13" hfp); echo "$out" | grep -q "profile set to: hfp"
+    out=$("$BT_CTL" profile "00:1A:7D:DA:71:13" a2dp); echo "$out" | grep -q "profile set to: a2dp"
+    out=$("$BT_CTL" status); echo "$out" | grep -q "a2dp_sink"
 }
 assert_ok "Bluetooth scanning, trusted pairing, and A2DP/HFP profile selection" test_bluetooth
 
 # Test Wayland HiDPI Display & Scale Controller
 test_display() {
-    "$DISPLAY_CTL" scale 1.5 | grep -q "Display scale applied: 1.5x"
-    "$DISPLAY_CTL" refresh 120 | grep -q "Refresh rate switched: 120Hz"
-    local st
+    local out st
+    out=$("$DISPLAY_CTL" scale 1.5); echo "$out" | grep -q "Display scale applied: 1.5x"
+    out=$("$DISPLAY_CTL" refresh 120); echo "$out" | grep -q "Refresh rate switched: 120Hz"
     st=$("$DISPLAY_CTL" status)
     echo "$st" | grep -q '"scale": 1.5'
     echo "$st" | grep -q '"refresh_hz": 120'
@@ -81,12 +102,11 @@ test_security() {
     local pin_verify
     pin_verify=$("$SECURITY_CTL" verify-pin 9876)
     echo "$pin_verify" | grep -q '"authenticated":true'
-    "$SECURITY_CTL" enroll-fprint right-index | grep -q "enrolled successfully"
-    local fprint_verify
-    fprint_verify=$("$SECURITY_CTL" verify-fprint)
-    echo "$fprint_verify" | grep -q '"authenticated":true'
+    local fprint_verify="" rc=0
+    fprint_verify=$("$SECURITY_CTL" verify-fprint 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] && echo "$fprint_verify" | grep -q '"authenticated":false'
 }
-assert_ok "NTP timesync, lockscreen PIN verification, and fingerprint authentication" test_security
+assert_ok "NTP timesync, lockscreen PIN verification, and fail-closed biometric check" test_security
 
 # Test Unified Settings Hub
 test_hub() {

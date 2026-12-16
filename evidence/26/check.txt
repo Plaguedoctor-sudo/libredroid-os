@@ -1,0 +1,23 @@
+# Step 26 check — flasher signature gate (fake-device harness)
+UTC: 2026-12-16T15:25:54Z
+
+$ gpg --show-keys --with-colons keys/release.pub | first fpr
+53D33279DD306001CA3C4F0B58ED0D89A92ABAB3
+
+$ sha256sum dist-release/boot-OP5DA6L1-libremobile.img.sig (before)
+f2cb247e21a3e415246ed7b398cc8eba9cf9190e647c2db7aee11a9b04435796  /home/alpha/fkgugal/dist-release/boot-OP5DA6L1-libremobile.img.sig
+
+$ bash scripts/flash-libremobile.sh --device OP5DA6L1 --slot b --force
+exit=0
+fastboot flash calls (valid signature):
+FAKEFASTBOOT flash boot_b /home/alpha/fkgugal/dist-release/boot-OP5DA6L1-libremobile.img
+FAKEFASTBOOT flash vendor_boot_b /home/alpha/fkgugal/dist-release/vendor_boot-OP5DA6L1-libremobile.img
+FAKEFASTBOOT flash vbmeta_b /home/alpha/fkgugal/dist-release/vbmeta-OP5DA6L1.img
+
+$ printf "TRAILING GARBAGE AFTER ARMORED SIGNATURE" >> boot-OP5DA6L1-libremobile.img.sig
+$ bash scripts/flash-libremobile.sh --device OP5DA6L1 --slot b --force
+exit=1 (non-zero required)
+fastboot flash calls (tampered signature):
+
+$ sha256sum dist-release/boot-OP5DA6L1-libremobile.img.sig (restored)
+f2cb247e21a3e415246ed7b398cc8eba9cf9190e647c2db7aee11a9b04435796  /home/alpha/fkgugal/dist-release/boot-OP5DA6L1-libremobile.img.sig

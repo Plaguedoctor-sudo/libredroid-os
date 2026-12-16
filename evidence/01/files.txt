@@ -1,0 +1,8 @@
+dist-release/boot-OP5DA6L1-libremobile.img: Android bootimg, kernel (0x6e4d09), ramdisk (0x630)
+dist-release/boot-vidofnir-libremobile.img: Android bootimg, kernel (0x115b0b8), ramdisk (0x630)
+dist-release/libremobile-arm64-generic.img: Linux rev 1.0 ext2 filesystem data, UUID=6a2659b4-f389-edff-e907-35ebf5f96cef, volume name "LRDROOT" (extents) (64bit) (large files) (huge files)
+dist-release/libremobile-arm64-generic.verity.img: data
+dist-release/vbmeta-OP5DA6L1.img: data
+dist-release/vbmeta-vidofnir.img: data
+dist-release/vendor_boot-OP5DA6L1-libremobile.img: data
+dist-release/vendor_boot-vidofnir-libremobile.img: data

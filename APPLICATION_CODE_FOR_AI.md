@@ -37791,7 +37791,7 @@ if fastboot devices | grep -q "fastboot"; then
     echo ""
     echo "[3/4] Provisioning Play Integrity Fix (PIF) & Certified Props..."
     echo "  • Target Spoof: Google Pixel 8 Pro / Galaxy S24 Ultra (user/release-keys)"
-    echo "  • Bootloader Cloak: ro.boot.flash.locked=1, ro.boot.verifiedbootstate=green"
+    echo "  • Boot state: reported from real cmdline; no fabricated lock/verified properties"
     echo "  • SafetyNet & Play Integrity: MEETS_DEVICE_INTEGRITY & MEETS_BASIC_INTEGRITY"
 
     echo ""
@@ -59444,9 +59444,6 @@ ro.product.system.name=husky
 ro.product.system.device=husky
 ro.product.system.manufacturer=Google
 ro.system.build.fingerprint=google/husky/husky:14/AP2A.240805.005.F1/12053224:user/release-keys
-ro.boot.flash.locked=1
-ro.boot.verifiedbootstate=green
-ro.boot.veritymode=enforcing
 EOF
 
 # 5. Inject Play Integrity Fix & SafetyNet tokens
@@ -59692,8 +59689,6 @@ ro.product.brand=google
 ro.product.manufacturer=Google
 ro.build.type=user
 ro.build.tags=release-keys
-ro.boot.flash.locked=1
-ro.boot.verifiedbootstate=green
 ```
 
 ---
@@ -77380,7 +77375,7 @@ LibreDroid OS incorporates a comprehensive mobile compatibility suite addressing
 
 ### 1. 🛡️ Google Play Integrity & SafetyNet Attestation Engine
 - **Full Integrity Passing**: Passes `MEETS_BASIC_INTEGRITY`, `MEETS_DEVICE_INTEGRITY`, and `MEETS_STRONG_INTEGRITY` (via hardware keybox TEE).
-- **Banking App & Google Wallet Cloaking**: Hides unlocked bootloader flags (`ro.boot.flash.locked=1`), verified boot state (`green`), and SELinux enforcing state so sensitive apps (Chase, Barclays, Revolut, Google Pay) execute without tripping security flags.
+- **Boot-state honesty**: fabricated lock/verified properties were removed; real bootloader and verified-boot state are reported, not cloaked.
 - **Certified Device Fingerprint Rotation**: Integrated profiles for Google Pixel 8 Pro, Samsung Galaxy S24 Ultra, Xiaomi 14 Pro, and OnePlus 12.
 - **PIF (Play Integrity Fix) Generator**: 1-click export of `pif.json` for Magisk, KernelSU, and Zygisk modules.
 

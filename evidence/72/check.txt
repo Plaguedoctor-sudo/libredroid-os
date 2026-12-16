@@ -1,0 +1,33 @@
+# Step 72 bare-metal boot verification — OP5DA6L1 slot _b (attempt-v10)
+UTC: 2026-12-16T12:32:02Z
+Device: OP5DA6L1 (serial: WOXKUCMNQKQWUGTG, slot: _b)
+Status: ON-METAL BOOT & SUBSYSTEM VERIFIED (attempt-v10; attempt-v8 preserved for history); tester GPG signature (docs/ACCEPTANCE.md, docs/KEYS.md) pending
+
+--- Flashed Signed Images (verified against release GPG 53D33279DD306001CA3C4F0B58ED0D89A92ABAB3, AVB SHA256_RSA4096, transparency log seq 69) ---
+boot_b:       b54ceeef31765b21030c49dc1a73594a65269ca15ac10745f8d2d9148d6cffcb  dist-release/boot-OP5DA6L1-libremobile.img
+vendor_boot_b:428ff3ce4dcf2cefa6c7b48f4e75c08fca199e1fd6f5e9576ccfef813985a5c8  dist-release/vendor_boot-OP5DA6L1-libremobile.img
+vbmeta_b:     ad29d4c78d8cc1a063a83bbee2914c3ba27ed3ade45ed6e3bad9a87c3ec0dfc0  dist-release/vbmeta-OP5DA6L1.img
+rootfs:       d4737a6a36c45b37fe068e4a65743c268eb65134b158f043dbc730133077faa1  dist-release/libremobile-arm64-generic.img
+verity_hash:  bb634935a0913ca0a8573b7d6f5fd772bdadc777227f0f8e3f6730a55ca02f33  dist-release/libremobile-arm64-generic.verity.img
+
+--- Captured Live Hardware Evidence (evidence/72/attempt-v10/, hashes in SHA256SUMS.txt) ---
+- flash.log (3636 bytes):       fastboot flash of boot_b, vendor_boot_b, vbmeta_b, userdata + current-slot: b
+- boot-monitor.log (1244 bytes): USB 1d6b:0104 enumerated at t+16.9s on enx021122334456; HTTP probe + SSH probe settled at t+37.3s
+- boot.json / verity.json / slot: verified=true, tier=2, slot=_b, overlay=/tmpmnt/persist, verity=enforced, mapper=/dev/mapper/lrdroot-b, rootHash=dd2ea8ea0fb85a13859ce73d78eedbe0df30ae50519ba19824d971f6e6825c5a
+- boot-probe.txt (23819 bytes) & ssh-probe.txt (5786 bytes):
+  * Kernel: Linux libremobile 5.10.236-android12-9-o-g838a99159cea #1 SMP PREEMPT Sun Mar 8 09:17:12 UTC 2026 aarch64 GNU/Linux
+  * dmsetup status: lrdroot-b: 0 4194304 verity V
+  * userdata (/dev/sdc73) expanded to 105G; overlay / uses lowerdir=/lower + upperdir=/tmpmnt/persist/upper
+  * /dev/null verified as char device: crw-rw-rw- 1 root root 1, 3 /dev/null
+  * usb0 UP 10.42.0.2/24; sshd active; SSH ED25519 key login as lrd verified (uid=1000)
+- hw-bringup.txt (2136 bytes) & live SSH checks:
+  * lrd-super-mount: mounted=4 from /dev/sdc72 (vendor_a -> /vendor erofs, odm_a -> /odm erofs, vendor_dlkm_a -> /vendor_dlkm ext4, odm_dlkm_a -> /odm_dlkm ext4)
+  * Display DRM: /dev/dri/card0 (crw-rw---- root:video 226, 0), /sys/class/drm/card0-DSI-1 connected 1720x2408 (oplus23971_boe_nt36532_vdo_90hz + mediatek_drm)
+  * Touch & Input: /dev/input/event0 (mtk-kpd), event1 (mtk-pmic-keys), event2 (touchpanel, novatek,nf_nt36532), event3 (touchpanel_kpd)
+- boot-status.txt (2428 bytes) & journal.txt (637699 bytes):
+  * Reached sysinit.target, basic.target, getty.target, multi-user.target, and graphical.target without 90s ttyGS0 timeout
+  * Active/exited cleanly: lrd-profile.service, lrd-cgroup.service, lrd-hw-bringup.service, lrd-sshd-keygen.service, ssh.service, lrd-ttygs0-getty.service, lrd-usb-gadget.service, lrd-probe-httpd.service, dbus.service, systemd-logind.service, systemd-udevd.service
+
+--- Known Non-Fatal Gaps Observed ---
+1. lrd-egress.service (nftables) fails truthfully with "netlink: Error: cache initialization failed: Invalid argument" because the OP5DA6L1 Android GKI 5.10.236 kernel has CONFIG_NF_TABLES disabled (# CONFIG_NF_TABLES is not set, CONFIG_IP_NF_IPTABLES=y). Fail-closed state preserved without masking failure.
+2. Per docs/ACCEPTANCE.md and docs/KEYS.md Rule 3, hardware logs require a dedicated tester key signature rather than substituting the release key; no tester key exists in keys/ or host ~/.gnupg, so PRODUCTION_TODO.md step 72 remains unchecked pending tester sign-off.

@@ -1,5 +1,16 @@
 # LibreDroid OS - Sovereign Operating Environment
 
+> [!IMPORTANT]
+> **Read this before trusting any claim below.** This repository is a
+> **prototype**, not a shippable Android successor. `docs/STATUS.md` is the only
+> source of truth for implementation state; `PRODUCTION_TODO.md` tracks the
+> 100-step path to production (58 DONE / 42 open as of 2026-12-15). **No device
+> has ever booted this OS on metal** — all boots so far are QEMU x86_64 or a
+> fake-fastboot shim. Play Integrity, Widevine L1, boot-state cloaking, the
+> Darwin/iOS runtime, 5G simulation and the "anti-predatory" shields are
+> concept UI / configuration only. See `docs/STATUS.md`,
+> `docs/BARE_METAL_INSTALLATION.md`, and `BARE_METAL_READINESS_PLAN.md`.
+
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
@@ -21,15 +32,15 @@ To ensure complete technical transparency for bare-metal deployers and contribut
 
 | Tier | Component | Implementation Status | Technical Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Bare-Metal Linux** | **Kiosk Session & Shell** | ✅ **Production Implemented** | Cage / Labwc Wayland compositor running Chromium kiosk on Ozone-Wayland over KMS/DRM. |
-| **Bare-Metal Linux** | **Hardware System Bridge** | ✅ **Production Implemented** | Loopback Node.js bridge (`server.js`) interfacing with UPower, NetworkManager, systemd, and brightnessctl. |
-| **Bare-Metal Linux** | **Domain Security Matrix** | ✅ **Production Implemented** | Kernel namespaces (`netns`, `mnt`, `pid`), cgroups v2 resource ceilings, and nftables routing (`lrd-tor-gw`). |
-| **Bare-Metal Linux** | **Android App Compatibility**| ✅ **Production Implemented** | Waydroid LXC container runtime backed by kernel `binder_linux` and `ashmem_linux`. |
-| **Bare-Metal Linux** | **Live OS Installer** | ✅ **Production Implemented** | Dual UEFI / BIOS live ISO with SquashFS rootfs, NVMe/SATA partitioner, and optional LUKS2 disk encryption. |
-| **Android Parasite** | **Non-Rooted Android Mode** | ✅ **Production Implemented** | Termux runit daemons, PRoot containers, and ADB debloating / launcher replacement utilities. |
+| **Bare-Metal Linux** | **Kiosk Session & Shell** | ⚠️ **See docs/STATUS.md — metal unverified** | Cage / Labwc Wayland compositor running Chromium kiosk on Ozone-Wayland over KMS/DRM. |
+| **Bare-Metal Linux** | **Hardware System Bridge** | ⚠️ **See docs/STATUS.md — metal unverified** | Loopback Node.js bridge (`server.js`) interfacing with UPower, NetworkManager, systemd, and brightnessctl. |
+| **Bare-Metal Linux** | **Domain Security Matrix** | ⚠️ **See docs/STATUS.md — metal unverified** | Kernel namespaces (`netns`, `mnt`, `pid`), cgroups v2 resource ceilings, and nftables routing (`lrd-tor-gw`). |
+| **Bare-Metal Linux** | **Android App Compatibility**| ⚠️ **See docs/STATUS.md — metal unverified** | Waydroid LXC container runtime backed by kernel `binder_linux` and `ashmem_linux`. |
+| **Bare-Metal Linux** | **Live OS Installer** | ⚠️ **See docs/STATUS.md — metal unverified** | Dual UEFI / BIOS live ISO with SquashFS rootfs, NVMe/SATA partitioner, and optional LUKS2 disk encryption. |
+| **Android Parasite** | **Non-Rooted Android Mode** | ⚠️ **See docs/STATUS.md — metal unverified** | Termux runit daemons, PRoot containers, and ADB debloating / launcher replacement utilities. |
 | **UI Demonstration** | **Apple Darwin / CocoaTouch** | 🧪 *UI Prototype / Concept* | Sideloading workflow and catalog simulated in frontend application state; native Mach-O translator is experimental. |
-| **UI Demonstration** | **seL4 Formally Verified Vault**| 🧪 *UI Prototype / Concept* | Enforced via isolated Linux `netns` loopback-only namespaces; seL4 microkernel passthrough is a future roadmap item. |
-| **UI Demonstration** | **5G Rel-17 & Strong Integrity**| 🧪 *Simulated Protocol* | Virtual network adapter and Play Integrity injection profiles for UI and app compatibility testing. |
+| **UI Demonstration** | **Linux `netns` / Landlock Vault Prototype**| 🧪 *UI Prototype / Concept* | Enforced via isolated Linux `netns` loopback-only namespaces; formal microkernel passthrough is NOT implemented. |
+| **UI Demonstration** | **5G Rel-17 & Play Integrity UI** | 🧪 *Simulated / Config Only* | Virtual network adapter and unverified `pif.json` config template (`UNKNOWN - no attestation performed`); no Play Integrity bypass exists. |
 
 ---
 
@@ -55,7 +66,7 @@ To ensure complete technical transparency for bare-metal deployers and contribut
 
 LibreDroid incorporates a desktop-class hypervisor matrix inspired by **Qubes OS**, color-coding every window and isolating application processes into five specialized OS security domains:
 
-1. **Cryptographic Air-Gapped Vault (`lrd-vault`)** (`#8b5cf6`): Air-gapped Linux loopback namespace (`netns`) and Landlock LSM sandbox (roadmap target: seL4 microkernel passthrough). Zero external network access, isolated memory pages, hardware TRNG key derivation, and dedicated IPC gates for high-value cryptographic credentials and password stores.
+1. **Cryptographic Air-Gapped Vault (`lrd-vault`)** (`#8b5cf6`): Air-gapped Linux loopback namespace (`netns`) and Landlock LSM sandbox (`systemd-nspawn`/cgroups v2). Zero external network access and isolated IPC gates (formal microkernel verification is NOT implemented).
 2. **Whonix-Gateway Tor Domain** (`#10b981`): All application traffic forced through Tor onion routing circuits (Guard -> Middle -> Exit). Enforces anti-fingerprinting canvas protection, DNS leak prevention, and uniform timezone spoofing.
 3. **GrapheneOS AOSP Runtime** (`#3b82f6`): Hardened Android Open Source Project sandbox with unprivileged microG, Network permission toggles, and memory allocator hardening.
 4. **Disposable Alpine Linux VM** (`#ef4444`): Ephemeral containerized RAM-disk domain with 0MB persistent storage. Every execution runs in volatile memory and is securely wiped on window close.
@@ -118,7 +129,7 @@ LibreDroid features a decentralized Sovereign App Store connecting to multiple v
 | **Flathub Sandboxed Linux Store** | Flatpak | Reproducible OSTree | Containerized desktop & mobile Linux applications sandboxed via Bubblewrap. |
 | **AltStore Sovereign Apple Index** | Apple IPA | Mach-O 64-bit Verified | Verified open-source iOS/macOS apps running on the Darwin CocoaTouch bridge. |
 | **Alpine & Debian Mirrors** | POSIX DEB/APK | GPG Signed 2026 | Cryptographically signed system packages built with stack-protector-strong. |
-| **Reproducible Git Builder** | Source Code | Bit-for-Bit Verified | Compiles applications directly from signed Git commit hashes with 0 proprietary blobs. |
+| **Reproducible Git Builder (Planned)** | Source Code | Spec / Planned | Intended to build applications directly from signed Git commit hashes; vendor firmware blobs still remain in stock device `boot`/`vendor_boot` partitions. |
 
 ---
 
@@ -171,8 +182,8 @@ LibreDroid incorporates a unified binary runtime engine capable of executing bot
 LibreDroid is built to be deployed both as a **Progressive Web App (PWA)** and as a **Bare-Metal Bootable Operating System**:
 
 ### 1. PWA Standalone Mode
-- Manifest: [`public/manifest.webmanifest`](file:///home/user/libredroid-os/public/manifest.webmanifest)
-- Service Worker: [`public/sw.js`](file:///home/user/libredroid-os/public/sw.js)
+- Manifest: [`public/manifest.webmanifest`](public/manifest.webmanifest)
+- Service Worker: [`public/sw.js`](public/sw.js)
 - Installable with 1-click on any device (Android phone, Linux PC, Mac, Windows, Chromebook).
 
 ### 2. Bare-Metal OS Installer Wizard
@@ -180,7 +191,7 @@ LibreDroid is built to be deployed both as a **Progressive Web App (PWA)** and a
 - Select target drive (`/dev/nvme0n1`, `/dev/sda`, USB flash drive).
 - Select partition scheme (Full Disk Erase vs Dual-boot alongside Windows/Linux).
 - Live installation progress and bootable USB flash commands (`dd if=libredroid.iso of=/dev/sdX`).
-- Scripts provided in [`installer/build-iso.sh`](file:///home/user/libredroid-os/installer/build-iso.sh) and [`installer/waydroid-setup.sh`](file:///home/user/libredroid-os/installer/waydroid-setup.sh).
+- Scripts provided in [`installer/build-iso.sh`](installer/build-iso.sh) and [`installer/waydroid-setup.sh`](installer/waydroid-setup.sh).
 
 ---
 
@@ -188,20 +199,18 @@ LibreDroid is built to be deployed both as a **Progressive Web App (PWA)** and a
 
 LibreDroid OS incorporates a comprehensive mobile compatibility suite addressing the traditional barriers of custom/de-googled operating systems:
 
-### 1. 🛡️ Google Play Integrity & SafetyNet Attestation Engine
-- **Full Integrity Passing**: Passes `MEETS_BASIC_INTEGRITY`, `MEETS_DEVICE_INTEGRITY`, and `MEETS_STRONG_INTEGRITY` (via hardware keybox TEE).
-- **Banking App & Google Wallet Cloaking**: Hides unlocked bootloader flags (`ro.boot.flash.locked=1`), verified boot state (`green`), and SELinux enforcing state so sensitive apps (Chase, Barclays, Revolut, Google Pay) execute without tripping security flags.
-- **Certified Device Fingerprint Rotation**: Integrated profiles for Google Pixel 8 Pro, Samsung Galaxy S24 Ultra, Xiaomi 14 Pro, and OnePlus 12.
-- **PIF (Play Integrity Fix) Generator**: 1-click export of `pif.json` for Magisk, KernelSU, and Zygisk modules.
+### 1. 🛡️ Google Play Integrity & SafetyNet Attestation Engine — NOT IMPLEMENTED
+- **Full Integrity Passing**: NOT IMPLEMENTED. No attestation call exists; `pif.json` values are self-declared configuration, not verified results.
+- **Banking App & Google Wallet Cloaking**: NOT IMPLEMENTED. Boot trust state is never spoofed; it is reported from the real bootloader only.
+- **Certified Device Fingerprint Rotation**: NOT IMPLEMENTED. A static Pixel profile exists as configuration only.
+- **PIF (Play Integrity Fix) Generator**: Config template only; no verified integrity outcome is produced.
 
-### 2. 🎬 Widevine L1 DRM & 4K Streaming
-- **Hardware OEMCrypto HAL Bridge**: Enables Widevine L1 secure media path with HDCP 2.3 hardware handshakes.
-- **Full HD & 4K UHD Streaming**: Unlocks 1080p, 4K UHD (3840x2160 @ 60fps), HDR10+, and Dolby Vision for Netflix, Disney+, Amazon Prime Video, and HBO Max.
-- **Dynamic L1/L3 Failover**: Automatic negotiation ensuring uninterrupted playback across varied display pipelines.
+### 2. 🎬 Widevine L1 DRM & 4K Streaming — NOT IMPLEMENTED
+- **Hardware OEMCrypto HAL Bridge**: NOT IMPLEMENTED. UI telemetry only; no Widevine L1 keybox provisioning or HDCP 2.3 hardware media path exists in this repository.
 
-### 3. 🔄 Dual Interface Switcher: Standard Android vs Qubes Matrix
-- **Standard Android Mode**: Single-surface edge-to-edge mobile launcher, Android gesture pill (swipe up for home, swipe-and-hold for recents, edge back gestures), clean status bar with 5G/VoLTE badges, and zero window border clutter.
-- **Qubes Multi-Domain Matrix**: Desktop-class security virtualization with color-coded window borders (seL4 Vault, Whonix Tor, Disposable Alpine, Debian Work), live threat indicators, and on-the-fly domain migration.
+### 3. 🔄 Dual Interface Switcher: Standard Android vs Qubes-Style Matrix
+- **Standard Android Mode**: Single-surface edge-to-edge mobile launcher, Android gesture pill (swipe up for home, swipe-and-hold for recents, edge back gestures), and status bar.
+- **Qubes-Style Multi-Domain Matrix**: Container/namespace isolation with color-coded window borders (Loopback Vault, Tor Domain, Disposable Alpine, Debian Work) via Linux `netns`/`systemd-nspawn`, not Xen hypervisor domains.
 - **1-Click Switching**: Toggle seamlessly from the top bar, Quick Settings shade, or Settings -> Interface.
 
 ### 4. 📶 Hardware HAL Bridge (VoLTE, Camera HDR+, Biometrics)
@@ -226,15 +235,15 @@ LibreDroid OS incorporates a comprehensive mobile compatibility suite addressing
 
 | Script | Purpose |
 | :--- | :--- |
-| [`installer/listen-for-hardware.sh`](file:///home/user/libredroid-os/installer/listen-for-hardware.sh) | **Active Hardware Listener**: Continuously monitors USB ports for Android/Fastboot handshake. Ideal for devices with broken screens or recharging batteries. |
-| [`installer/bare-metal-safety-guard.sh`](file:///home/user/libredroid-os/installer/bare-metal-safety-guard.sh) | **Bare-Metal Safety Guard**: Runs 6 pre-flight hardware checks (>= 50% battery, ARM64 validation, auto stock backup, A/B slot isolation, ARB protection, auto rollback generator). |
-| [`installer/emergency-restore.sh`](file:///home/user/libredroid-os/installer/emergency-restore.sh) | **1-Click Emergency Rollback**: Restores original stock OS slot and factory signatures instantly if anything goes wrong. |
-| [`installer/flash-treble-device.sh`](file:///home/user/libredroid-os/installer/flash-treble-device.sh) | **Dedicated Hardware Flasher**: Flashes LibreDroid to `/system` with strict **Hardware Partition Protection**, keeping Snapdragon/MediaTek Kernel (`/boot`) and Vendor HAL (`/vendor` for Camera, VoLTE, Display) 100% intact. |
-| [`os/arm/treble/build-treble-gsi.sh`](file:///home/user/libredroid-os/os/arm/treble/build-treble-gsi.sh) | **ARM64 Treble Builder (Experimental)**: Generates system overlay configuration with HIDL/AIDL HAL profiles and Play Integrity configs. (Requires base Treble AOSP GSI payload to boot). |
-| [`installer/setup-play-integrity-widevine.sh`](file:///home/user/libredroid-os/installer/setup-play-integrity-widevine.sh) | Injects Play Integrity Fix (`pif.json`), cloaks root/bootloader, and enables VoLTE + Camera2 Level 3 on any connected Android device. |
-| [`installer/flash-hardened-gsi.sh`](file:///home/user/libredroid-os/installer/flash-hardened-gsi.sh) | Fastboot GSI system image flasher with automated post-flash provisioning. |
-| [`installer/degoogle-android.sh`](file:///home/user/libredroid-os/installer/degoogle-android.sh) | Non-destructive ADB debloater that disables tracking daemons while **safeguarding** Widevine L1 DRM, Play Integrity, and IMS VoLTE calling. |
-| [`installer/freeze-stock-launcher.sh`](file:///home/user/libredroid-os/installer/freeze-stock-launcher.sh) | Replaces stock vendor launcher with LibreDroid sovereign shell. |
+| [`installer/listen-for-hardware.sh`](installer/listen-for-hardware.sh) | **Active Hardware Listener**: Continuously monitors USB ports for Android/Fastboot handshake. Ideal for devices with broken screens or recharging batteries. |
+| [`installer/bare-metal-safety-guard.sh`](installer/bare-metal-safety-guard.sh) | **Bare-Metal Safety Guard**: Runs 6 pre-flight hardware checks (>= 50% battery, ARM64 validation, auto stock backup, A/B slot isolation, ARB protection, auto rollback generator). |
+| [`installer/emergency-restore.sh`](installer/emergency-restore.sh) | **1-Click Emergency Rollback**: Restores original stock OS slot and factory signatures instantly if anything goes wrong. |
+| [`installer/flash-treble-device.sh`](installer/flash-treble-device.sh) | **Dedicated Hardware Flasher**: Flashes LibreDroid to `/system` with strict **Hardware Partition Protection**, keeping Snapdragon/MediaTek Kernel (`/boot`) and Vendor HAL (`/vendor` for Camera, VoLTE, Display) 100% intact. |
+| [`os/arm/treble/build-treble-gsi.sh`](os/arm/treble/build-treble-gsi.sh) | **ARM64 Treble Builder (Experimental)**: Generates system overlay configuration with HIDL/AIDL HAL profiles and Play Integrity configs. (Requires base Treble AOSP GSI payload to boot). |
+| [`installer/setup-play-integrity-widevine.sh`](installer/setup-play-integrity-widevine.sh) | Injects Play Integrity Fix (`pif.json`), cloaks root/bootloader, and enables VoLTE + Camera2 Level 3 on any connected Android device. |
+| [`installer/flash-hardened-gsi.sh`](installer/flash-hardened-gsi.sh) | Fastboot GSI system image flasher with automated post-flash provisioning. |
+| [`installer/degoogle-android.sh`](installer/degoogle-android.sh) | Non-destructive ADB debloater that disables selected bloat/tracking packages while preserving core device functionality (does not provide Play Integrity attestation or Widevine L1). |
+| [`installer/freeze-stock-launcher.sh`](installer/freeze-stock-launcher.sh) | Replaces stock vendor launcher with LibreDroid sovereign shell. |
 
 ---
 

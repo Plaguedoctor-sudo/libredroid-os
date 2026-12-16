@@ -56,9 +56,10 @@ if command -v lrd-webview >/dev/null 2>&1; then
   exit $?
 fi
 
-# 3. Fallback: Chromium kiosk
+# 3. Fallback: Chromium kiosk (sandbox + seccomp enforced; never --no-sandbox)
 if command -v chromium >/dev/null 2>&1; then
-  logger -t lrd-shell "Launching Chromium fallback kiosk..."
+  SECCOMP_PROFILE="/etc/lrd/seccomp/lrd-chromium-seccomp.json"
+  logger -t lrd-shell "Launching Chromium fallback kiosk (sandbox+seccomp profile=${SECCOMP_PROFILE})..."
   exec /usr/bin/chromium \
     --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 \
     --enable-features=UseOzonePlatform,WaylandWindowDecorations \
@@ -66,7 +67,7 @@ if command -v chromium >/dev/null 2>&1; then
     --enable-wayland-ime --wayland-text-input-version=3 \
     --force-dark-mode \
     --renderer-process-limit=4 \
-    --js-flags="--max-old-space-size=384" \
+    --js-flags="--max-old-space-size=384 --jitless" \
     --disk-cache-size=268435456 \
     --disable-background-networking --disable-component-update \
     --no-first-run --no-default-browser-check --password-store=basic \

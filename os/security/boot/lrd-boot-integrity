@@ -4,55 +4,95 @@
 #   probe | bind | check | matrix
 set -uo pipefail
 STORE="${LRD_STORE:-/store}"
+CMDLINE_FILE="${LRD_CMDLINE:-/proc/cmdline}"
+EFI_ROOT="${LRD_EFI_ROOT:-/sys/firmware/efi}"
+EFI_DIR="${LRD_EFIVARS:-${EFI_ROOT}/efivars}"
+BYNAME_DIR="${LRD_BYNAME_DIR:-/dev/block/by-name}"
+RUN_DIR="${LRD_RUN_DIR:-/run}"
+VERITY_KEYS="${LRD_VERITY_KEYS:-/etc/lrd/keys}"
 say(){ printf '\033[1;36m::\033[0m %s\n' "$*"; }
 
-cmdval(){ sed -n "s/.*$1=\([^ ]*\).*/\1/p" /proc/cmdline | head -1; }
+cmdval(){
+  [ -r "$CMDLINE_FILE" ] || return 0
+  tr ' ' '\n' < "$CMDLINE_FILE" | sed -n "s/^$1=//p" | head -1
+}
 
 case "${1:-probe}" in
 probe)
   locked="$(cmdval androidboot.flash.locked)"
+  [ -n "$locked" ] || locked="$(cmdval ro.boot.flash.locked)"
   vbstate="$(cmdval androidboot.verifiedbootstate)"
+  [ -n "$vbstate" ] || vbstate="$(cmdval ro.boot.verifiedbootstate)"
+
   # x86: UEFI Secure Boot
   sb="unknown"
-  [ -d /sys/firmware/efi ] && {
-    if command -v mokutil >/dev/null 2>&1; then sb="$(mokutil --sb-state 2>/dev/null | grep -qi enabled && echo enabled || echo disabled)"
+  if [ -d "$EFI_ROOT" ] || [ -n "${LRD_EFIVARS:-}" ]; then
+    sb="disabled"
+    if [ -z "${LRD_EFIVARS:-}" ] && command -v mokutil >/dev/null 2>&1; then
+      sb="$(mokutil --sb-state 2>/dev/null | grep -qi enabled && echo enabled || echo disabled)"
     else
-      for v in /sys/firmware/efi/efivars/SecureBoot-*; do
-        [ -e "$v" ] && sb="$(od -An -tu1 -j4 -N1 "$v" 2>/dev/null | tr -d ' ' | sed 's/^1$/enabled/;s/^0$/disabled/')"
+      for v in "$EFI_DIR"/SecureBoot-*; do
+        [ -e "$v" ] || continue
+        val="$(od -An -tu1 -j4 -N1 "$v" 2>/dev/null | tr -d ' ' || true)"
+        case "$val" in
+          1) sb="enabled" ;;
+          0) sb="disabled" ;;
+        esac
       done
     fi
-  }
+  fi
 
-  # avb_custom_key: the partition is the signal, and some bootloaders accept a flash
-  # even where they ignore it, so probe both
+  # avb_custom_key: the partition or cmdline signal, probed honestly
   avbkey=absent
-  [ -e /dev/block/by-name/avb_custom_key ] && avbkey=present
-  grep -q 'avb_custom_key' /proc/cmdline 2>/dev/null && avbkey=present
+  [ -e "$BYNAME_DIR/avb_custom_key" ] && avbkey=present
+  if [ -r "$CMDLINE_FILE" ] && grep -qwE '(^| )avb_custom_key(=[^ ]*)?( |$)' "$CMDLINE_FILE" 2>/dev/null; then
+    avbkey=present
+  fi
+
+  # Never promote verifiedbootstate=green unless the bootloader also reports flash.locked=1.
+  anomalous_green=false
+  if [ "$vbstate" = "green" ] && [ "$locked" != "1" ]; then
+    anomalous_green=true
+  fi
 
   level=0
-  [ "$locked" = "1" ] && level=1
-  [ "$avbkey" = present ] && [ "$locked" = "1" ] && level=2
-  [ "$vbstate" = green ] && level=3
-  [ "$sb" = enabled ] && level=4
+  if [ "$sb" = "enabled" ]; then
+    level=4
+    verdict="full-chain (UEFI Secure Boot)"
+  elif [ "$locked" = "1" ] && [ "$vbstate" = "green" ]; then
+    level=3
+    verdict="full-chain (AVB green, relocked)"
+  elif [ "$locked" = "1" ] && [ "$avbkey" = "present" ] && [ "$vbstate" = "yellow" ]; then
+    level=3
+    verdict="full-chain (AVB yellow custom key, relocked)"
+  elif [ "$locked" = "1" ] && [ "$avbkey" = "present" ]; then
+    level=2
+    verdict="locked-with-custom-key-unverified"
+  elif [ "$locked" = "1" ]; then
+    level=1
+    verdict="bootloader-locked-no-custom-key"
+  elif [ "$avbkey" = "present" ]; then
+    level=1
+    verdict="avb-key-present-but-unlocked"
+  else
+    level=0
+    verdict="unlocked — Tier 2 only"
+  fi
 
-  case "$level" in
-    4) verdict="full-chain (UEFI Secure Boot)" ;;
-    3) verdict="full-chain (AVB green, relocked)" ;;
-    2) verdict="avb-key-present-but-unlocked" ;;
-    1) verdict="bootloader-locked-no-custom-key" ;;
-    *) verdict="unlocked — Tier 2 only" ;;
-  esac
-
-  mkdir -p /run/lrd
+  mkdir -p "$RUN_DIR/lrd"
   jq -nc --argjson level "$level" --arg v "$verdict" --arg locked "${locked:-unknown}" \
     --arg vb "${vbstate:-unknown}" --arg sb "$sb" --arg avbkey "$avbkey" \
     --argjson customkey "$([ "$avbkey" = present ] && echo true || echo false)" \
+    --argjson anomalous "$anomalous_green" \
     '{level:$level, verdict:$v, flashLocked:$locked, verifiedBoot:$vb,
-      secureBoot:$sb, avbCustomKey:$customkey,
-      note: (if $level >= 3 then "the bootloader verifies boot.img, so the initramfs and its key are trusted"
+      secureBoot:$sb, avbCustomKey:$customkey, anomalousGreen:$anomalous,
+      note: (if $anomalous then "bootloader reported green while unlocked — refused trust; Tier 2 only"
+             elif $level >= 3 then "the bootloader verifies boot.img, so the initramfs and its key are trusted"
+             elif $level == 2 then "locked with custom key, but bootloader did not report green/yellow verified state"
+             elif $level == 1 and $avbkey == "present" then "avb_custom_key is present, but bootloader is unlocked — Tier 2 only"
              elif $level == 1 then "locked but no custom key: the OEM key cannot sign our vbmeta, so verification is off"
              else "unlocked: an attacker with fastboot can replace everything. Tier 2 still catches corruption." end)}' \
-    > /run/lrd/boot-integrity.json
+    > "$RUN_DIR/lrd/boot-integrity.json"
 
   echo "level:  $level/4"
   echo "state:  $verdict"
@@ -62,6 +102,8 @@ probe)
 bind)
   # record each slot's boot image hash in the OTHER slot's signed metadata, so an
   # attacker rolling one slot back must keep the pair consistent
+  sign_key="${LRD_VERITY_SIGN_KEY:-$VERITY_KEYS/verity.key.pem}"
+  [ -f "$sign_key" ] || { echo "missing signing key: $sign_key" >&2; exit 1; }
   for s in a b; do
     o=$([ "$s" = a ] && echo b || echo a)
     img="$STORE/lrd-boot_${o}.img"
@@ -70,7 +112,7 @@ bind)
     meta="$STORE/verity/lrd-verity_${s}.json"
     [ -f "$meta" ] || continue
     jq --arg o "$o" --arg h "$h" '.peerSlot=$o | .peerBootSha256=$h' "$meta" > "$meta.t" && mv "$meta.t" "$meta"
-    openssl dgst -sha256 -sign /etc/lrd/keys/verity.key.pem -out "$meta.sig" "$meta"
+    openssl dgst -sha256 -sign "$sign_key" -out "$meta.sig" "$meta"
     say "slot $s metadata now binds slot $o boot image ${h:0:16}…"
   done
   ;;

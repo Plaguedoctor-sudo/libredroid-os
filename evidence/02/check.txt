@@ -1,0 +1,4 @@
+STALE count in STATUS.md: 5
+STALE in ROADMAP: 1
+STALE in CHANGELOG: 1
+README false claims listed: 12

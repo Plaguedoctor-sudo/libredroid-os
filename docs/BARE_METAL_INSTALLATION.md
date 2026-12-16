@@ -2,6 +2,19 @@
 
 > Scope: x86_64 only. This will not boot an Android phone.
 
+> [!WARNING]
+> **Readiness disclosure (Phase 0 of `BARE_METAL_READINESS_PLAN.md`):**
+> - "Installer Ready" below means **verified in OVMF QEMU only**; no bare-metal
+>   hardware boot log exists. Legacy BIOS is configured but untested on metal.
+> - The v0.1 live ISO is **unsigned**; Secure Boot must be disabled. Do not
+>   describe this as Secure Boot capable.
+> - Use `dist/libredroid-x86_64-0.1.0.iso` (1.5 GB). The root-level
+>   The root-level dev-stage ISO has a ~1 MB squashfs and is a hollow
+>   dev-stage build — `installer/build-iso.sh` says it is NOT bare-metal
+>   bootable.
+> - The graphical session is a Chromium kiosk onto the React PWA; a native
+>   Wayland shell exists but is not yet the shipped default.
+
 This document describes how to deploy, partition, boot, and install **LibreDroid OS** directly onto bare-metal hardware without host dependencies or hypervisors.
 
 ---
@@ -10,21 +23,32 @@ This document describes how to deploy, partition, boot, and install **LibreDroid
 
 | Architecture | Boot Mode | Primary Targets | Status |
 |---|---|---|---|
-| **x86_64** | UEFI (SecureBoot / Open) | Laptops, Desktops, Appliances, Intel/AMD Workstations | **Production Ready** |
-| **x86_64** | Legacy BIOS (MBR) | Older x86_64 PC hardware | **Production Ready** |
+| **x86_64** | UEFI (GPT GRUB / systemd-boot) | Laptops, Desktops, Appliances, Workstations | **Installer Ready (verified via OVMF QEMU; metal hardware pending)** |
+| **x86_64** | Legacy BIOS (MBR) | Older x86_64 PC hardware | **Configured in `lrd-install` (hardware test pending)** |
 | **ARM64** | Extlinux / U-Boot | PinePhone Pro, MNT Reform, Raspberry Pi 5 | *Planned (v1.0)* |
-| **ARM64** | Android Fastboot / Halium | Project Treble GSI (MT6789, SDM845, SM8150) | *Planned (v1.0)* |
+| **ARM64** | Android Fastboot / Halium | MediaTek MT6789 (`vidofnir`, `OP5DA6L1`) | *Fastboot installer ready (`scripts/flash-libremobile.sh`), hardware boot pending* |
 
 ---
 
 ## 2. Generating the Installation Media
 
-### A. Compile the Hybrid Live ISO (x86_64)
-Run the automated image builder from repository root:
+### A. Build the Live ISO (`os/build/` pipeline) or Raw GPT Disk Image (`lrd-mkdisk`)
+Run the full Debian Trixie x86_64 ISO pipeline (requires `mmdebstrap`, `xorriso`, `unshare`, and snapshot mirror access):
 ```bash
-./installer/build-iso.sh --version 1.0.0 --out libredroid-x86_64-0.1.0.iso
+bash os/build/00-run.sh bash os/build/01-bootstrap.sh
+bash os/build/00-run.sh bash os/build/02-overlay.sh
+bash os/build/00-run.sh bash os/build/03-initramfs.sh
+bash os/build/00-run.sh bash os/build/04-squashfs.sh
+bash os/build/05-iso.sh
 ```
-The resulting ISO is a hybrid bootable medium conforming to ISO 9660 + El Torito + GPT/MBR hybrid boot specifications.
+Or package an already-built base rootfs/SquashFS + kernel + initrd via `installer/build-iso.sh`:
+```bash
+./installer/build-iso.sh --rootfs out/rootfs --kernel /boot/vmlinuz --initrd /boot/initrd.img --out out/libredroid-x86_64-0.1.0.iso
+```
+Or build a direct rootless bare-metal GPT disk image (`.img`) ready for `dd` without a live ISO:
+```bash
+./os/install/lrd-mkdisk --source out/rootfs --kernel /boot/vmlinuz --initrd /boot/initrd.img --out out/libredroid-baremetal.img --layout single
+```
 
 ### B. Write to USB Installation Media
 Write the image directly to a block device (e.g. `/dev/sdX`):

@@ -1,0 +1,14 @@
+# Step 58 check — cgroup v2 slice and daemon MemoryMax/TasksMax limits at boot
+UTC: 2026-12-14T18:26:47Z
+--- Check 1: lrd-cgroup-enforce generates slice and per-daemon drop-ins ---
+OK: lrd.slice.d/50-lrd-resource-limits.conf
+OK: lrd-domains.slice.d/50-lrd-resource-limits.conf
+OK: lrd-bridge.service.d/50-cgroup-limits.conf
+OK: lrdd.service.d/50-cgroup-limits.conf
+OK: lrd-egress.service.d/50-cgroup-limits.conf
+OK: lrd-telephony.service.d/50-cgroup-limits.conf
+OK: lrd-sensors.service.d/50-cgroup-limits.conf
+OK: lrd-power.service.d/50-cgroup-limits.conf
+--- Check 2: lrd-cgroup.service enabled at boot in chroot & built rootfs ---
+
+PASS: cgroup v2 slices, daemon limits, and lrd-cgroup.service boot activation verified.

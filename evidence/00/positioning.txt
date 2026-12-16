@@ -1,0 +1,5 @@
+# Phase 0.7 positioning statement
+$ ls -l docs/WHAT_THIS_IS.md
+-rw-rw-r-- 1 alpha alpha 2757 Dec 16 00:32 docs/WHAT_THIS_IS.md
+$ grep -n "WHAT_THIS_IS" docs/INSTALL.md
+4:> Read [`WHAT_THIS_IS.md`](WHAT_THIS_IS.md) first. **No device has been booted on

@@ -87,7 +87,16 @@ int sap_power_init(void) {
     return 0;
 }
 
+static bool sap_power_sim_enabled(void) {
+    const char *sim = getenv("LRD_SIMULATE");
+    return sim && strcmp(sim, "1") == 0;
+}
+
 void sap_power_inject_mock_state(bool has_battery, uint32_t cap_pct, float temp_c) {
+    if (!sap_power_sim_enabled()) {
+        g_mock_override = false;
+        return;
+    }
     g_mock_override = true;
     g_mock_has_battery = has_battery;
     g_mock_cap_pct = (cap_pct > 100) ? 100 : cap_pct;
@@ -100,7 +109,7 @@ int sap_power_get_battery(sap_battery_info_t *out_info) {
 
     memset(out_info, 0, sizeof(sap_battery_info_t));
 
-    if (g_mock_override) {
+    if (g_mock_override && sap_power_sim_enabled()) {
         out_info->has_battery = g_mock_has_battery;
         out_info->capacity_pct = g_mock_cap_pct;
         out_info->status = SAP_BATTERY_STATUS_DISCHARGING;
@@ -111,7 +120,10 @@ int sap_power_get_battery(sap_battery_info_t *out_info) {
     }
 
     if (!g_has_hw_battery) {
-        /* AC powered system without battery */
+        if (!sap_power_sim_enabled()) {
+            return -2; // No battery sysfs hardware present without LRD_SIMULATE=1
+        }
+        /* AC powered system without battery (explicit simulation mode) */
         out_info->has_battery = false;
         out_info->capacity_pct = 100;
         out_info->status = SAP_BATTERY_STATUS_NOT_CHARGING;
@@ -148,7 +160,7 @@ int sap_power_get_thermal(sap_thermal_info_t *out_info) {
     if (!out_info) return -1;
     memset(out_info, 0, sizeof(sap_thermal_info_t));
 
-    if (g_mock_override) {
+    if (g_mock_override && sap_power_sim_enabled()) {
         out_info->max_temp_c = g_mock_temp_c;
         out_info->zone_count = 1;
     } else {
@@ -170,6 +182,9 @@ int sap_power_get_thermal(sap_thermal_info_t *out_info) {
                 }
             }
             closedir(dir);
+        }
+        if (count == 0 && !sap_power_sim_enabled()) {
+            return -2;
         }
         out_info->max_temp_c = (count > 0) ? max_t : 38.0f;
         out_info->zone_count = count;
@@ -277,6 +292,9 @@ int sap_power_request_suspend(sap_suspend_mode_t mode) {
         if (n > 0) return 0;
     }
 
-    /* Simulated suspend success when running unprivileged */
-    return 0;
+    /* Fail closed unless LRD_SIMULATE=1 explicitly enables simulated suspend */
+    if (sap_power_sim_enabled()) {
+        return 0;
+    }
+    return -3;
 }

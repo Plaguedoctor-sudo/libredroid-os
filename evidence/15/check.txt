@@ -1,0 +1,9 @@
+mmdebstrap exit=25 (usrmerge postinst failed under non-root)
+--- status size ---
+63812
+--- configured units count ---
+2
+--- non-empty status check ---
+PASS
+--- remaining defect ---
+Errors were encountered while processing:

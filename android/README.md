@@ -3,7 +3,7 @@
 > **Target Platform:** ARM64-v8a Smartphones and Tablets (Project Treble A/B Devices)  
 > **Supported SoCs:** Qualcomm Snapdragon, MediaTek Dimensity / Helio, Samsung Exynos, Google Tensor  
 > **Architecture:** Pure GNU/Linux userspace over Treble Vendor HALs & Android BSP Linux Kernels  
-> **Repository Subdirectory:** [android/](file:///home/user/libredroid-os/android)
+> **Repository Subdirectory:** [android/](android)
 
 ---
 
@@ -13,12 +13,12 @@
 - **A sovereign, un-Googled replacement for the Android OS**: LibreDroid Mobile OS completely discards the bloated Android Java framework (Zygote, SystemServer, ART runtime, Google Play Services, and manufacturer OEM skins) which consumes 3–5 GB of RAM at idle.
 - **Pure C & Linux Userspace**: Replaces legacy Java daemons with ultra-lightweight C daemons (`lrd-telephonyd`, `lrd-sensord`, `lrd-wakelockd`) and a responsive Wayland touch compositor ([Cage](https://github.com/cage-kiosk/cage) / [Sway](https://github.com/swaywm/sway)).
 - **Project Treble GSI Compliance**: Boots universally across Android 8.0+ / 10 / 11 / 12 / 13 / 14 devices by preserving the vendor-specific Board Support Package (BSP), kernel (`/boot`), and proprietary HAL drivers (`/vendor`), replacing strictly the generic system partition (`system.img`).
-- **Optional Rootless Android App Compatibility**: Android apps run isolated inside a sandboxed Waydroid (LXC) container with hardware GPU acceleration via `gbm` and Play Integrity spoofing via [pif.json](file:///home/user/libredroid-os/android/waydroid/pif.json).
+- **Optional Rootless Android App Compatibility**: Container runtime helpers (`lrd-arm-bridge`, `lrd-pif-apply`) stage Waydroid config; `pif.json` properties are configuration-only (`integrity_verdict: UNKNOWN - no attestation performed`) and no Play Integrity bypass is performed.
 
 ### What LibreDroid Mobile OS IS NOT
 - **It is NOT Google Android**: You will not find Google Play Store, Google Services Framework (GSF), or Google tracking daemons.
 - **It is NOT an emulator or chroot app**: This is a bare-metal, native operating system running on the device's ARM64 CPU with full access to hardware registers, GPU, and modem baseband.
-- **It is NOT the Laptop/PC OS**: This OS is strictly engineered for touchscreen smartphones, phablets, and tablets. The desktop and laptop operating system lives independently in the top-level [os/](file:///home/user/libredroid-os/os) directory.
+- **It is NOT the Laptop/PC OS**: This OS is strictly engineered for touchscreen smartphones, phablets, and tablets. The desktop and laptop operating system lives independently in the top-level [os/](os) directory.
 
 ---
 
@@ -26,7 +26,7 @@
 
 To ensure zero bloat and uncompromising reliability, the codebase is cleanly segregated into two distinct operating systems:
 
-| Architectural Dimension | [android/](file:///home/user/libredroid-os/android) (Mobile OS) | [os/](file:///home/user/libredroid-os/os) (Laptop & PC OS) |
+| Architectural Dimension | [android/](android) (Mobile OS) | [os/](os) (Laptop & PC OS) |
 | :--- | :--- | :--- |
 | **Target Hardware** | ARM64 Smartphones & Tablets | x86_64 Laptops, Desktops, Mini-PCs |
 | **SoC / CPU** | Snapdragon, Dimensity, Exynos, Tensor | Intel Core / Xeon, AMD Ryzen / EPYC |
@@ -173,14 +173,14 @@ To switch back and forth between Stock Android and LibreDroid Mobile OS:
 
 ## 7. Automated Test Verification
 
-All 48 mobile verification test suites run locally without requiring physical hardware by utilizing UNIX domain sockets and kernel mock interfaces:
+The 5 host verification suites fail closed when hardware/mock flags are absent and test simulation paths explicitly under `LRD_SIMULATE=1` using UNIX domain sockets:
 
 ```bash
-# Run all mobile subsystem test suites:
-./android/test/run-all-tests.sh           # Master test runner (5/5 PASS)
-./android/test/test-telephony.sh        # Cellular & VoLTE (10/10 PASS)
-./android/test/test-sensors.sh          # Linux IIO & Camera (13/13 PASS)
-./android/test/test-power.sh            # Wakelock & Battery (10/10 PASS)
-./android/test/test-osk.sh              # Wayland Layer-Shell OSK (7/7 PASS)
-./android/test/test-arm-translation.sh  # Play Integrity & Bridge (8/8 PASS)
+# Run all 5 mobile subsystem test suites:
+./android/test/run-all-tests.sh           # Master test runner (5/5 suites)
+./android/test/test-telephony.sh        # Cellular & SMS (fail-closed + LRD_SIMULATE=1)
+./android/test/test-sensors.sh          # Linux IIO & Camera (fail-closed + LRD_SIMULATE=1)
+./android/test/test-power.sh            # Wakelock & Battery (fail-closed + LRD_SIMULATE=1)
+./android/test/test-osk.sh              # Layer-shell OSK (fail-closed + LRD_SIMULATE=1)
+./android/test/test-arm-translation.sh  # ARM bridge & honest PIF config state
 ```

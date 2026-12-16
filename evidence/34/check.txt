@@ -1,0 +1,19 @@
+# Step 34 check — vbmeta packaged and flashed per slot
+UTC: 2026-12-16T12:42:32Z
+
+$ bash scripts/package-libremobile-release.sh /tmp/tmp.tUEqNSIYPj/dist
+exit=0
+
+$ tar -tf /tmp/tmp.tUEqNSIYPj/dist/libremobile-1.0-rc-vidofnir.tar.xz | grep vbmeta.img
+vidofnir/vbmeta.img
+
+$ tar -tf /tmp/tmp.tUEqNSIYPj/dist/libremobile-1.0-rc-OP5DA6L1.tar.xz | grep vbmeta.img
+OP5DA6L1/vbmeta.img
+
+$ bash scripts/flash-libremobile.sh --dry-run --device OP5DA6L1 --slot b --force
+exit=0
+
+$ grep "DRY-RUN fastboot.*flash vbmeta_b" evidence/34/flash-dry-run.log
+    [0;36m[DRY-RUN fastboot][0m flash vbmeta_b /home/alpha/fkgugal/dist-release/vbmeta-OP5DA6L1.img
+
+PASS: both bundles contain vbmeta.img; dry-run flashes vbmeta_b with slot targeting.

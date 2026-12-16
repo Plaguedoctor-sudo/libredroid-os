@@ -1,0 +1,47 @@
+# Step 99 check — CI workflows, --strict lint, npm test, docs/UI & licensing cleanup
+UTC: 2026-12-16T15:27:06Z
+--- Check 1: REUSE/SPDX license artifacts & .github/workflows/ci.yml ---
+PASS: REUSE.toml, LICENSES/GPL-3.0-or-later.txt, and .github/workflows/ci.yml present
+--- Check 2: Documentation claim accuracy & zero-blob disclosure ---
+PASS: inflated 48-suite and false zero-blob claims removed; only corrected disclosure in docs/:
+/home/alpha/fkgugal/docs/GOVERNANCE.md:11:1. **Blob Disclosure (No False "Zero Proprietary Blobs" Claim):**
+/home/alpha/fkgugal/docs/GOVERNANCE.md:13:   - However, target smartphone/tablet `boot`, `vendor_boot`, and stock `vendor` images **are NOT zero proprietary blobs**: they carry vendor kernel modules (`.ko`) and stock SoC/radio/GPU firmware blobs extracted or preserved from device stock partitions where mainline FOSS drivers do not yet exist.
+/home/alpha/fkgugal/docs/GOVERNANCE.md:14:   - Any non-free firmware present on target media must remain clearly inventoried and disclosed; claims of zero proprietary blobs in distributed device images are invalid until hardware runs a completely blob-free mainline kernel and firmware stack.
+/home/alpha/fkgugal/docs/STATUS.md:38:| "zero proprietary blobs" release claim | FALSE | Corrected in `docs/GOVERNANCE.md`; `boot`/`vendor_boot` carry stock vendor `.ko` modules & blobs |
+/home/alpha/fkgugal/ROADMAP.md:490:| **Removed FreeStack Prototype** | Deleted from tree | Historical `freestack/` specs (musl/dinit toolchain, 3-of-5 Minisign ceremony, zero proprietary blobs claim) are NOT shipped; vendor `boot`/`vendor_boot` images still carry proprietary device modules |
+--- Check 3: Strict static linter (--strict exits 0) ---
+find: ‘./out/rootfs/var/cache/apt/archives/partial’: Permission denied
+find: ‘./out/rootfs/home/live’: Permission denied
+lrd-lint — /home/alpha/fkgugal
+  1500 files
+
+[1;36m::[0m shell syntax
+  warn style        os/build/config/includes.chroot/usr/lib/live/boot/9991-netbase-dir.sh
+    no 'set -e' — failures will be silent
+  warn style        os/build/config/includes.chroot/usr/lib/lrd/lrd-target-config.sh
+    no 'set -e' — failures will be silent
+  warn style        os/install/lrd-target-config.sh
+    no 'set -e' — failures will be silent
+[1;36m::[0m   384 scripts parsed
+[1;36m::[0m javascript
+[1;36m::[0m typescript
+[1;36m::[0m python + c
+[1;36m::[0m json
+[1;36m::[0m systemd units
+[1;36m::[0m nftables
+[1;36m::[0m runtime hazards
+  warn runtime      dist-release/flash-libremobile.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/check-step-43.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/flash-libremobile.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/mtk-brom-recovery.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/package-libremobile-release.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/qemu-baremetal-exec.sh
+    unset array under set -u without :- default
+  warn runtime      scripts/sign-release.sh
+    unset array under set -u without :- default
+[1;36m::[0m hygiene

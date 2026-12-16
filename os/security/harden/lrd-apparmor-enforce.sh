@@ -1,66 +1,50 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# lrd-apparmor-enforce.sh — Flip LibreDroid AppArmor profiles complain→enforce
-# Integrates with lrd-harden.service via ExecStartPost drop-in.
+# lrd-apparmor-enforce.sh — Generate and enforce AppArmor profiles targeting actual /usr/bin/lrd-* binaries
+# Integrates with lrd-apparmor.service and lrd-harden.service.
 
 set -euo pipefail
 
 readonly TAG="lrd-apparmor"
-readonly PROFILE_DIR="/etc/apparmor.d/libredroid"
-readonly DROP_IN_DIR="/etc/systemd/system/lrd-harden.service.d"
-readonly DROP_IN_FILE="${DROP_IN_DIR}/90-apparmor-enforce.conf"
+PROFILE_DIR="${LRD_APPARMOR_DIR:-/etc/apparmor.d/libredroid}"
+DROP_IN_DIR="${LRD_SYSTEMD_DIR:-/etc/systemd/system}/lrd-harden.service.d"
+DROP_IN_FILE="${DROP_IN_DIR}/90-apparmor-enforce.conf"
 
-log()  { logger -t "${TAG}" -- "$*"; }
+log()  { logger -t "${TAG}" -- "$*" 2>/dev/null || echo "[${TAG}] $*"; }
 info() { log "INFO  $*"; }
 warn() { log "WARN  $*"; }
 die()  { log "ERROR $*"; exit 1; }
 
-# ---------------------------------------------------------------------------
-# Profile content generators
-# ---------------------------------------------------------------------------
 write_profile_lrdd() {
-    cat > "${PROFILE_DIR}/lrdd" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrdd" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
 # AppArmor profile for lrdd (LibreDroid display/session daemon)
-abi <abi/4.0>,
-include <tunables/global>
+#include <tunables/global>
 
-profile lrdd /usr/libexec/libredroid/lrdd {
-  include <abstractions/base>
-  include <abstractions/dbus-session-strict>
-  include <abstractions/wayland>
-  include <abstractions/fonts>
-  include <abstractions/X>
+profile lrdd /usr/bin/lrdd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/dbus-session-strict>
+  #include <abstractions/wayland>
+  #include <abstractions/fonts>
 
-  # Own runtime directory
   owner /run/libredroid/** rw,
   owner /run/libredroid/  rw,
 
-  # Read config
   /etc/libredroid/** r,
+  /etc/lrd/** r,
   owner /var/lib/libredroid/** rw,
 
-  # Notify IPC socket
   /run/libredroid/notify.sock rw,
   /run/libredroid/bridge.sock r,
-
-  # Wayland compositor
   /run/user/[0-9]*/wayland-* rw,
-
-  # Journals / logging
   /run/systemd/journal/socket w,
 
-  # D-Bus
-  dbus (send, receive) bus=session,
-
-  # Device nodes needed for display
   /dev/dri/** rw,
   /sys/class/drm/** r,
+  /sys/class/backlight/** rw,
+  /sys/class/power_supply/** r,
 
-  # Deny network completely
   deny network,
-
-  # Deny raw capability escalation
   deny capability sys_admin,
   deny capability sys_rawio,
   deny capability sys_ptrace,
@@ -69,36 +53,28 @@ PROFILE
 }
 
 write_profile_lrd_dnsd() {
-    cat > "${PROFILE_DIR}/lrd-dnsd" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrd-dnsd" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
 # AppArmor profile for lrd-dnsd (privacy DNS resolver daemon)
-abi <abi/4.0>,
-include <tunables/global>
+#include <tunables/global>
 
-profile lrd-dnsd /usr/libexec/libredroid/lrd-dnsd {
-  include <abstractions/base>
-  include <abstractions/nameservice>
+profile lrd-dnsd /usr/bin/lrd-dnsd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
 
-  # DNS over HTTPS / TLS outbound
   network inet  stream,
   network inet6 stream,
   network inet  dgram,
   network inet6 dgram,
 
-  # Cache and config
   /var/cache/libredroid/dns/** rw,
   /etc/libredroid/dns.conf r,
   /etc/libredroid/dnsd/** r,
 
-  # Unix socket for local clients
   /run/libredroid/dns.sock rw,
-
   owner /run/libredroid/ r,
-
-  # Logging
   /run/systemd/journal/socket w,
 
-  # Deny all file writes outside allowed paths
   deny /etc/** w,
   deny /usr/** w,
   deny /bin/** w,
@@ -110,20 +86,17 @@ PROFILE
 }
 
 write_profile_lrd_poisoner() {
-    cat > "${PROFILE_DIR}/lrd-poisoner" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrd-poisoner" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
 # AppArmor profile for lrd-poisoner (network traffic anonymiser / tor wrapper)
-abi <abi/4.0>,
-include <tunables/global>
+#include <tunables/global>
 
-profile lrd-poisoner /usr/libexec/libredroid/lrd-poisoner {
-  include <abstractions/base>
+profile lrd-poisoner /usr/bin/lrd-poisoner flags=(attach_disconnected) {
+  #include <abstractions/base>
 
-  # Tor control and SOCKS ports (loopback only)
   network inet  stream,
   network inet6 stream,
 
-  # Tor data dir
   /var/lib/libredroid/tor/** rw,
   /etc/libredroid/torrc r,
   /etc/libredroid/poisoner/** r,
@@ -132,7 +105,6 @@ profile lrd-poisoner /usr/libexec/libredroid/lrd-poisoner {
   /run/libredroid/socks.sock rw,
   owner /run/libredroid/ r,
 
-  # ptrace is explicitly denied — cannot inspect other processes
   deny ptrace,
   deny capability sys_ptrace,
   deny capability net_admin,
@@ -144,45 +116,70 @@ PROFILE
 }
 
 write_profile_lrd_bridge() {
-    cat > "${PROFILE_DIR}/lrd-bridge" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrd-bridge" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
-# AppArmor profile for lrd-bridge (IPC bridge between shell and OS services)
-abi <abi/4.0>,
-include <tunables/global>
+# AppArmor profile for LibreDroid bridge (/opt/libredroid/server.js on node)
+#include <tunables/global>
 
-profile lrd-bridge /usr/libexec/libredroid/lrd-bridge {
-  include <abstractions/base>
-  include <abstractions/dbus-session-strict>
+profile lrd-bridge /usr/bin/node flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
 
-  # Bridge sockets
-  /run/libredroid/bridge.sock rw,
-  /run/libredroid/bridge-tokens.json rw,
-  owner /run/libredroid/ rw,
+  /opt/libredroid/** r,
+  /usr/share/nodejs/** r,
+  /usr/lib/nodejs/** r,
+  /usr/lib/*/nodejs/** r,
+  /usr/share/novnc/** r,
+  /etc/ssl/certs/** r,
+  /usr/share/ca-certificates/** r,
+  /etc/lrd/bridge.token r,
+  /etc/lrd/bridge.env r,
+  /etc/lrd/bridge/** r,
+  /run/lrd/** rw,
+  /run/libredroid/** rw,
+  /var/lib/libredroid/** rw,
+  /tmp/** rwk,
 
-  # May exec whitelisted helpers only
-  /usr/libexec/libredroid/lrd-bridge-auth Cx -> lrd-bridge-auth,
-  /usr/libexec/libredroid/* r,
+  owner /proc/[0-9]*/** r,
+  /proc/cpuinfo r,
+  /proc/meminfo r,
+  /proc/stat r,
+  /proc/uptime r,
+  /proc/loadavg r,
+  /proc/net/** r,
 
-  # Config and tokens
-  /etc/libredroid/bridge/** r,
+  /usr/bin/lrd-bridge-auth Cx -> lrd-bridge-auth,
+  /usr/bin/lrd-* rix,
+  /usr/bin/systemctl rix,
+  /usr/bin/uptime rix,
+  /usr/bin/uname rix,
+  /usr/bin/ip rix,
+  /usr/bin/nmcli rix,
+  /usr/bin/brightnessctl rix,
+  /usr/bin/dash rix,
+  /bin/sh rix,
 
-  # D-Bus calls to session services
-  dbus (send) bus=session peer=(label=lrdd),
-
-  # Logging
   /run/systemd/journal/socket w,
+  /sys/fs/cgroup/** r,
+  /sys/devices/system/cpu/** r,
+  /sys/class/power_supply/** r,
+  /sys/class/backlight/** rw,
 
-  # cgroup v2 stats (read-only)
-  /sys/fs/cgroup/lrd.slice/** r,
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network unix stream,
+  network netlink raw,
 
-  deny network,
   deny capability sys_admin,
   deny capability sys_ptrace,
   deny ptrace,
 
-  profile lrd-bridge-auth /usr/libexec/libredroid/lrd-bridge-auth {
-    include <abstractions/base>
+  profile lrd-bridge-auth /usr/bin/lrd-bridge-auth flags=(attach_disconnected) {
+    #include <abstractions/base>
     /run/libredroid/bridge-tokens.json r,
+    /etc/lrd/bridge.token r,
     /run/systemd/journal/socket w,
     deny network,
   }
@@ -191,33 +188,27 @@ PROFILE
 }
 
 write_profile_lrd_telephonyd() {
-    cat > "${PROFILE_DIR}/lrd-telephonyd" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrd-telephonyd" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
 # AppArmor profile for lrd-telephonyd (modem / telephony daemon)
-abi <abi/4.0>,
-include <tunables/global>
+#include <tunables/global>
 
-profile lrd-telephonyd /usr/libexec/libredroid/lrd-telephonyd {
-  include <abstractions/base>
-  include <abstractions/dbus-system>
+profile lrd-telephonyd /usr/bin/lrd-telephonyd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/dbus-strict>
 
-  # ModemManager D-Bus
   dbus (send) bus=system interface="org.freedesktop.ModemManager1*",
 
-  # Serial/AT command devices
   /dev/ttyUSB[0-9]* rw,
   /dev/ttyACM[0-9]* rw,
   /dev/modem rw,
 
-  # State and config
   /run/libredroid/telephony.sock rw,
   /var/lib/libredroid/telephony/** rw,
   /etc/libredroid/telephony/** r,
   owner /run/libredroid/ r,
 
-  # Outbound networking for VoIP only on explicit allow
   network inet  stream,
-
   /run/systemd/journal/socket w,
 
   deny capability sys_admin,
@@ -228,25 +219,20 @@ PROFILE
 }
 
 write_profile_lrd_sensord() {
-    cat > "${PROFILE_DIR}/lrd-sensord" <<'PROFILE'
+    cat > "${PROFILE_DIR}/usr.bin.lrd-sensord" <<'PROFILE'
 # SPDX-License-Identifier: GPL-3.0-or-later
 # AppArmor profile for lrd-sensord (hardware sensor aggregator)
-abi <abi/4.0>,
-include <tunables/global>
+#include <tunables/global>
 
-profile lrd-sensord /usr/libexec/libredroid/lrd-sensord {
-  include <abstractions/base>
+profile lrd-sensord /usr/bin/lrd-sensord flags=(attach_disconnected) {
+  #include <abstractions/base>
 
-  # IIO subsystem and input devices
   /sys/bus/iio/devices/** r,
   /dev/input/event[0-9]* r,
   /sys/class/input/** r,
 
-  # Sensor data socket
   /run/libredroid/sensors.sock rw,
   owner /run/libredroid/ r,
-
-  # Config
   /etc/libredroid/sensors/** r,
 
   /run/systemd/journal/socket w,
@@ -259,9 +245,6 @@ profile lrd-sensord /usr/libexec/libredroid/lrd-sensord {
 PROFILE
 }
 
-# ---------------------------------------------------------------------------
-# Ensure profiles directory and write all profiles
-# ---------------------------------------------------------------------------
 create_profiles() {
     info "Creating profile directory: ${PROFILE_DIR}"
     mkdir -p "${PROFILE_DIR}"
@@ -276,65 +259,102 @@ create_profiles() {
     info "All profiles written to ${PROFILE_DIR}"
 }
 
-# ---------------------------------------------------------------------------
-# Enforce each profile
-# ---------------------------------------------------------------------------
-enforce_profiles() {
-    local ok=0 fail=0 profile name
+validate_profiles() {
+    local ok=0 fail=0 profile name parser
+    parser="$(command -v apparmor_parser || echo /usr/sbin/apparmor_parser)"
+    [ -x "$parser" ] || die "apparmor_parser not found"
 
     shopt -s nullglob
     for profile in "${PROFILE_DIR}"/*; do
-        [[ -f "${profile}" ]] || continue
+        [ -f "${profile}" ] || continue
         name="$(basename "${profile}")"
-        if aa-enforce "${profile}" 2>&1 | logger -t "${TAG}"; then
-            info "Enforced: ${name}"
-            (( ok++ )) || true
+        if "$parser" -Q -K "${profile}" >/dev/null 2>&1; then
+            info "Syntax OK: ${name}"
+            ok=$((ok + 1))
         else
-            warn "Failed to enforce: ${name}"
-            (( fail++ )) || true
+            warn "Syntax FAIL: ${name}"
+            "$parser" -Q -K "${profile}" >&2 || true
+            fail=$((fail + 1))
+        fi
+    done
+    shopt -u nullglob
+    [ "$ok" -gt 0 ] || die "No profiles found in ${PROFILE_DIR}"
+    [ "$fail" -eq 0 ] || die "${fail} profile(s) failed parser validation"
+}
+
+enforce_profiles() {
+    local ok=0 fail=0 profile name parser
+    parser="$(command -v apparmor_parser || echo /usr/sbin/apparmor_parser)"
+
+    shopt -s nullglob
+    for profile in "${PROFILE_DIR}"/*; do
+        [ -f "${profile}" ] || continue
+        name="$(basename "${profile}")"
+        if command -v aa-enforce >/dev/null 2>&1; then
+            if aa-enforce "${profile}" 2>&1 | logger -t "${TAG}" 2>/dev/null || aa-enforce "${profile}" >/dev/null 2>&1; then
+                info "Enforced (aa-enforce): ${name}"
+                ok=$((ok + 1))
+            else
+                warn "Failed to enforce: ${name}"
+                fail=$((fail + 1))
+            fi
+        elif [ -x "$parser" ]; then
+            if "$parser" -r -W "${profile}" >/dev/null 2>&1; then
+                info "Loaded enforcing (apparmor_parser): ${name}"
+                ok=$((ok + 1))
+            else
+                warn "Failed to load: ${name}"
+                fail=$((fail + 1))
+            fi
+        else
+            die "Neither aa-enforce nor apparmor_parser available"
         fi
     done
     shopt -u nullglob
 
     info "Enforcement complete — OK: ${ok}, FAILED: ${fail}"
-    if (( fail > 0 )); then
-        die "${fail} profile(s) could not be enforced"
-    fi
+    [ "$fail" -eq 0 ] || die "${fail} profile(s) could not be enforced"
 }
 
-# ---------------------------------------------------------------------------
-# Install drop-in for lrd-harden.service
-# ---------------------------------------------------------------------------
 install_dropin() {
     mkdir -p "${DROP_IN_DIR}"
-    cat > "${DROP_IN_FILE}" <<DROPIN
+    cat > "${DROP_IN_FILE}" <<'DROPIN'
 # Auto-generated by lrd-apparmor-enforce.sh — do not edit manually
 [Service]
-ExecStartPost=/usr/libexec/libredroid/lrd-apparmor-enforce.sh --enforce-only
+ExecStartPost=/usr/bin/lrd-apparmor-enforce --enforce-only
 DROPIN
     info "Drop-in installed at ${DROP_IN_FILE}"
     systemctl daemon-reload 2>/dev/null || true
 }
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 main() {
-    if [[ "${EUID}" -ne 0 ]]; then
-        die "Must run as root"
-    fi
-
-    local enforce_only=false
+    local enforce_only=false generate_only=false validate_only=false
     for arg in "$@"; do
         case "${arg}" in
             --enforce-only) enforce_only=true ;;
+            --generate-only) generate_only=true ;;
+            --validate) validate_only=true ;;
             --help|-h)
-                echo "Usage: $0 [--enforce-only]"
-                echo "  --enforce-only  Skip profile creation and drop-in; only run aa-enforce"
+                echo "Usage: $0 [--generate-only|--validate|--enforce-only]"
                 exit 0 ;;
             *) die "Unknown argument: ${arg}" ;;
         esac
     done
+
+    if [[ "${generate_only}" == true ]]; then
+        create_profiles
+        exit 0
+    fi
+
+    if [[ "${validate_only}" == true ]]; then
+        create_profiles
+        validate_profiles
+        exit 0
+    fi
+
+    if [[ "${EUID}" -ne 0 ]]; then
+        die "Must run as root"
+    fi
 
     if [[ "${enforce_only}" == false ]]; then
         create_profiles

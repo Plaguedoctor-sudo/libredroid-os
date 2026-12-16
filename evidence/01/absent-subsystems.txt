@@ -1,0 +1,11 @@
+ABSENT/SIM: compositor/shell (phoc/phosh/cage): no binary in rootfs
+ABSENT/SIM: touch IME: squeekboard/wvkbd absent; lrd-osk FIFO simulator
+ABSENT/SIM: audio: pipewire/UCM2 absent; lrd-audio prints strings
+ABSENT/SIM: cellular: ModemManager/ofono absent; lrd-telephonyd simulator
+ABSENT/SIM: camera: libcamera absent; lrd-cam generates 1x1 JPEG
+ABSENT/SIM: Wi-Fi/BT/GNSS: NetworkManager/BlueZ absent; hardcoded CLI output
+ABSENT/SIM: Waydroid/APK runtime: no waydroid binary, no image, no APKs
+ABSENT/SIM: notifications/PIM: in-memory queues and hardcoded data
+ABSENT/SIM: secure boot / TPM / attestation / FBE: simulated
+ABSENT/SIM: CI: no .github/workflows; hardware-in-loop: none
+ABSENT/SIM: signing: no signatures in dist-release

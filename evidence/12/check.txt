@@ -1,0 +1,7 @@
+--- ELFs under android/ ---
+android/sensors/lrd-sensord:                                     ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=0fd3b8e04fd9086d96bd1daeec1512a6476525f2, for GNU/Linux 3.7.0, not stripped
+android/power/lrd-wakelockd:                                     ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=94a76fa7ca59ae571a91471580c11cf2d85b3e27, for GNU/Linux 3.7.0, not stripped
+android/telephony/lrd-telephony:                                 ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=5a9d2a9411bced87358103e660c5be8cf0dae8c4, for GNU/Linux 3.7.0, not stripped
+android/telephony/lrd-telephonyd:                                ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=8dd20808a44e674b3c65b43ded094912e9cffd46, for GNU/Linux 3.7.0, not stripped
+--- non-arm64 ELF count ---
+0

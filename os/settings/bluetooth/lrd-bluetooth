@@ -18,13 +18,24 @@ if ! mkdir -p "$STATE_DIR" 2>/dev/null; then
     mkdir -p "$STATE_DIR"
 fi
 
+simulate_enabled() {
+    [ "${LRD_SIMULATE:-0}" = "1" ]
+}
+
+has_bt_hw() {
+    ls /sys/class/bluetooth/hci* >/dev/null 2>&1 && [ -S /run/dbus/system_bus_socket ] && command -v bluetoothctl >/dev/null 2>&1
+}
+
 scan_devices() {
     echo "=== Scanning Bluetooth Devices ==="
-    if command -v bluetoothctl >/dev/null 2>&1 && [ -S /run/dbus/system_bus_socket ]; then
-        timeout 2 bluetoothctl devices 2>/dev/null || true
+    if has_bt_hw; then
+        timeout 2 bluetoothctl devices
+    elif simulate_enabled; then
+        echo "Device 00:1A:7D:DA:71:13 Sony WH-1000XM5 [Simulated Paired, Battery: 85%]"
+        echo "Device 7C:D3:0A:11:22:33 Pixel Buds Pro    [Simulated Discovered]"
     else
-        echo "Device 00:1A:7D:DA:71:13 Sony WH-1000XM5 [Paired, Battery: 85%]"
-        echo "Device 7C:D3:0A:11:22:33 Pixel Buds Pro    [Discovered]"
+        echo "ERROR: No Bluetooth HCI adapter or org.bluez bus active (set LRD_SIMULATE=1 for test simulation)." >&2
+        return 1
     fi
 }
 
@@ -36,17 +47,27 @@ pair_device() {
     fi
 
     echo "[*] Initiating Bluetooth pairing with '$mac'..."
-    if command -v bluetoothctl >/dev/null 2>&1 && [ -S /run/dbus/system_bus_socket ]; then
-        timeout 2 bluetoothctl pair "$mac" 2>/dev/null || true
-        timeout 2 bluetoothctl trust "$mac" 2>/dev/null || true
-        timeout 2 bluetoothctl connect "$mac" 2>/dev/null || true
+    local simulated=false
+    if has_bt_hw; then
+        timeout 5 bluetoothctl pair "$mac" && \
+        timeout 5 bluetoothctl trust "$mac" && \
+        timeout 5 bluetoothctl connect "$mac"
+    elif simulate_enabled; then
+        simulated=true
+    else
+        echo "ERROR: No Bluetooth HCI adapter or BlueZ active to pair '$mac' (set LRD_SIMULATE=1)." >&2
+        return 1
     fi
 
-    echo "{\"mac\":\"$mac\",\"status\":\"paired_and_trusted\",\"battery\":85}" > "$STATE_DIR/active_device.json"
+    echo "{\"mac\":\"$mac\",\"status\":\"paired_and_trusted\",\"simulated\":$simulated}" > "$STATE_DIR/active_device.json"
     echo "[+] Successfully paired and connected to: $mac"
 }
 
 set_profile() {
+    if ! has_bt_hw && ! simulate_enabled; then
+        echo "ERROR: No Bluetooth adapter/BlueZ daemon available (set LRD_SIMULATE=1)." >&2
+        return 1
+    fi
     local mac="${2:-}"
     local profile="${3:-a2dp}"
 
@@ -68,6 +89,10 @@ set_profile() {
 }
 
 show_status() {
+    if ! has_bt_hw && ! simulate_enabled; then
+        echo "ERROR: No Bluetooth HCI hardware or org.bluez running (set LRD_SIMULATE=1)." >&2
+        return 1
+    fi
     local dev_info="No active device"
     if [ -f "$STATE_DIR/active_device.json" ]; then
         dev_info=$(cat "$STATE_DIR/active_device.json")
@@ -81,7 +106,11 @@ show_status() {
     echo "=== LibreDroid Bluetooth Status ==="
     echo "Active Device:  $dev_info"
     echo "Audio Profile:  $profile"
-    echo "BlueZ Daemon:   org.bluez Active"
+    if has_bt_hw; then
+        echo "BlueZ Daemon:   org.bluez Active"
+    else
+        echo "BlueZ Daemon:   Simulated (LRD_SIMULATE=1)"
+    fi
 }
 
 case "$ACTION" in

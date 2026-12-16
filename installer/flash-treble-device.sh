@@ -33,6 +33,14 @@ echo -e "  [✔] ${GREEN}Radio & Baseband Modem (/radio)${NC}    --> PRESERVED (
 echo -e "  [⚡] ${YELLOW}Android System (/system)${NC}          --> REPLACED with LibreDroid"
 echo -e "${BLUE}==================================================================${NC}\n"
 
+# Phase 0 readiness disclosure: no buildable Treble system payload exists in-tree.
+# build-treble-gsi.sh generates configuration/overlay files only; it does NOT
+# produce a flashable system.img. This flasher is therefore BLOCKED:payload
+# until a real ARM64 GSI payload is supplied explicitly with an argument.
+echo -e "${YELLOW}${BOLD}READINESS: BLOCKED:payload — no Treble system.img is shipped in this tree.${NC}"
+echo -e "${YELLOW}os/arm/treble/build-treble-gsi.sh produces config only, not a flashable GSI.${NC}"
+echo -e "${YELLOW}Pass an explicit path to a verified system.img to proceed. See BARE_METAL_READINESS_PLAN.md.${NC}\n"
+
 # 1. Check tools
 if ! command -v fastboot &>/dev/null; then
     echo -e "${RED}Error: fastboot binary not found. Please install android-tools-fastboot.${NC}"
@@ -135,7 +143,8 @@ if [ -z "$SYSTEM_IMG" ] || [ ! -f "$SYSTEM_IMG" ]; then
     echo -e "Usage: $0 <path_to_libredroid_treble_system.img>"
     echo -e "Example: $0 ./system-arm64-ab-vanilla.img"
     echo ""
-    echo -e "You can build one automatically using: ${GREEN}./os/arm/treble/build-treble-gsi.sh${NC}"
+    echo -e "${RED}No system image is shipped. build-treble-gsi.sh makes config only, not a GSI payload.${NC}"
+    echo -e "${RED}This path is BLOCKED:payload — supply a verified system.img explicitly.${NC}"
     exit 1
 fi
 echo -e "  • Target image: ${GREEN}${SYSTEM_IMG}${NC}"

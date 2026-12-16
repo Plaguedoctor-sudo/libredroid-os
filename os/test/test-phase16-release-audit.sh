@@ -53,16 +53,40 @@ else
 fi
 
 # 6. TPM 2.0 PCR Sealing Expansion (Task 13.3 / 16.2)
-say "Check 6: Verify TPM 2.0 PCR 0, 4, 7, 9 Sealing Policy"
+say "Check 6: Verify TPM 2.0 PCR 0, 4, 7, 9 Policy & Fail-Closed Enforcement (Behavioral)"
 TPM_ENROLL="$REPO_ROOT/os/security/tpm/lrd-tpm-enroll"
 grep -q "PCR 0 (Firmware) + PCR 4 (Bootloader) + PCR 7 (Secure Boot) + PCR 9 (Kernel/Initramfs)" "$TPM_ENROLL" || fail "PCR 0,4,7,9 definition missing"
 grep -q '"bound_pcrs": \[0, 4, 7, 9\]' "$TPM_ENROLL" || fail "bound_pcrs does not contain [0, 4, 7, 9]"
-ok "TPM 2.0 PCR 0, 4, 7, 9 cryptographic measurement policy verified"
+# Behavioral fail-closed test without /dev/tpmrm0 or LRD_TPM_SIMULATE=1
+TPM_TMP=$(mktemp -d /tmp/lrd-p16-tpm-XXXXXX)
+if env -u LRD_TPM_SIMULATE -u LRD_SIMULATE PATH="/usr/bin:/bin" LRD_STATE_DIR="$TPM_TMP" "$TPM_ENROLL" enroll /dev/null >/dev/null 2>&1; then
+  rm -rf "$TPM_TMP"
+  fail "lrd-tpm-enroll enroll failed to fail closed without hardware TPM"
+fi
+rm -rf "$TPM_TMP"
+ok "TPM 2.0 PCR 0, 4, 7, 9 policy & fail-closed behavioral check verified"
 
-# 7. Production Release Version & Tagging Alignment (Task 16.4)
-say "Check 7: Verify Production Release Version Alignment (v1.0.0-sovereign)"
-grep -q "1.0.0-sovereign-production" "$LRDD_SRC" || fail "LRDD version mismatch"
-grep -q '"version": "1.0.0"' "$REPO_ROOT/package.json" || fail "package.json version mismatch"
-ok "All core components aligned with release tag v1.0.0-sovereign"
+# 7. Behavioral Anti-Rollback & Bootcount Mobile Gate (Step 63/64)
+say "Check 7: Verify lrd-bootcount mobile gate & lrd-rollback tamper refusal (Behavioral)"
+BC_TMP=$(mktemp -d /tmp/lrd-p16-bc-XXXXXX)
+if env LRD_TARGET_MOBILE=1 LRD_MISC="/nonexistent/by-name/misc" "$REPO_ROOT/os/boot/lrd-bootcount" --arm a 2 >/dev/null 2>&1; then
+  rm -rf "$BC_TMP"
+  fail "lrd-bootcount failed to reject missing misc partition on mobile target"
+fi
+RB_RC=0
+printf '1\n' > "$BC_TMP/counter"
+printf '1\n' > "$BC_TMP/counter.bak"
+printf 'lrd.rollback_index=7\n' > "$BC_TMP/cmdline"
+printf '{"rollbackIndex":7}\n' > "$BC_TMP/verity.json"
+env LRD_CMDLINE="$BC_TMP/cmdline" LRD_STORE="$BC_TMP" LRD_VERITY_META="$BC_TMP/verity.json" LRD_COUNTER_PRIMARY="$BC_TMP/counter" LRD_COUNTER_BACKUP="$BC_TMP/counter.bak" LRD_RUN_DIR="$BC_TMP" "$REPO_ROOT/os/security/rollback/lrd-rollback" check >/dev/null 2>&1 || RB_RC=$?
+rm -rf "$BC_TMP"
+[ "$RB_RC" -eq 3 ] || fail "lrd-rollback failed to return tamper exit 3 (got $RB_RC)"
+ok "Behavioral mobile bootcount gate & anti-rollback tamper refusal verified"
 
-say "All 7 Phase 16 Audit Hardening & Production Release checks PASSED!"
+# 8. Production Release Alignment Check
+say "Check 8: Verify core runtime scripts pass strict syntax check"
+bash -n "$REPO_ROOT/os/update/lrd-update"
+node --check "$REPO_ROOT/legacy/server.js"
+ok "Core release runtime checks PASSED"
+
+say "All 8 Phase 16 Audit Hardening & Behavioral Security checks PASSED!"

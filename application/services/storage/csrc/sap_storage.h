@@ -26,8 +26,17 @@ typedef struct {
     uint32_t quota_bytes;
 } sap_app_vault_t;
 
-// Initialize storage subsystem with base vault root directory
+// Initialize storage subsystem using explicit user secret (Argon2id + per-vault salt)
+int sap_storage_init_with_secret(const char *base_vault_root, const uint8_t *user_secret, size_t secret_len);
+
+// Initialize storage subsystem from SAP_STORAGE_USER_SECRET env or provisioned 0600 CSPRNG keyfile (fails closed if absent)
 int sap_storage_init(const char *base_vault_root);
+
+// Derive key with RFC 9106 Argon2id (exported for self-tests)
+int sap_storage_argon2id(const uint8_t *pwd, size_t pwd_len,
+                         const uint8_t *salt, size_t salt_len,
+                         uint32_t t_cost, uint32_t m_kib, uint32_t lanes,
+                         uint8_t *out, size_t out_len);
 
 // Provision or open hermetic encrypted vault for an application ID
 int sap_storage_provision_vault(const char *app_id, uint32_t quota_bytes, sap_app_vault_t *out_vault);

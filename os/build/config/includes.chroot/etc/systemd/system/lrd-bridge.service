@@ -1,0 +1,21 @@
+[Unit]
+Description=LibreDroid bridge
+After=network.target libredroid-netns.service
+Wants=libredroid-netns.service
+
+[Service]
+User=live
+WorkingDirectory=/opt/libredroid
+ExecStart=/usr/bin/node /opt/libredroid/server.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for lrd-dnsd (privacy DNS resolver daemon)
+#include <tunables/global>
+
+profile lrd-dnsd /usr/bin/lrd-dnsd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  network inet  stream,
+  network inet6 stream,
+  network inet  dgram,
+  network inet6 dgram,
+
+  /var/cache/libredroid/dns/** rw,
+  /etc/libredroid/dns.conf r,
+  /etc/libredroid/dnsd/** r,
+
+  /run/libredroid/dns.sock rw,
+  owner /run/libredroid/ r,
+  /run/systemd/journal/socket w,
+
+  deny /etc/** w,
+  deny /usr/** w,
+  deny /bin/** w,
+
+  deny capability net_admin,
+  deny capability sys_admin,
+}

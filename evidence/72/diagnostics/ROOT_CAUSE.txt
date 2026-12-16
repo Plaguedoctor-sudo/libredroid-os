@@ -1,0 +1,56 @@
+# Root cause of the failed OP5DA6L1 boot (2026-12-16)
+
+Two independent defects were found, in order.
+
+## Defect 1 — broken initramfs script (FIXED)
+The Halium initramfs `scripts/halium` embedded in the shipped boot image had a
+shell syntax error introduced by `halium-vidofnir/build_halium_boot.py`:
+```
+if [ -e "/tmpmnt/root-${lrd_slot}.img" ]; then
+    ...
+    el            <-- truncated `else`, outer `if` never closed
+```
+`bash -n` on the extracted script failed at the closing `}` of the function.
+The initramfs could not parse the script, so it never performed the
+LibreMobile slot/rootfs switch and fell through to stock Android init, which
+crash-looped on `cpuset cgroup controller is not mounted!` and
+`vndservicemanager ... signal 6` (see `console-ramoops-0.txt`, first capture).
+
+Fix: `build_halium_boot.py` now replaces the complete `identify_file_layout()`
+function with a syntactically valid version including the original fallback
+logic. Verified with `bash -n` on the rebuilt ramdisk. Boot + vbmeta rebuilt,
+re-signed, transparency-logged, and reflashed to slot B
+(`evidence/72/fixed-boot/reflash2.log`).
+
+## Defect 2 — no working init in the assembled initramfs (OPEN, fundamental)
+Second boot attempt captured the full kernel log from t=0
+(`evidence/72/fixed-boot/console-ramoops-0.txt`):
+```
+[0.483411] Failed to execute /init (error -8)
+[0.483500] Starting init: /sbin/init exists but couldn't execute it (error -8)
+[0.483718] Starting init: /bin/sh exists but couldn't execute it (error -8)
+[0.483722] Kernel panic - not syncing: No working init found.
+```
+Error -8 = ENOEXEC. Inspection of the rebuilt generic ramdisk:
+- `/init` is a POSIX shell script starting `#!/bin/sh`
+- `/sbin/init` is a **0-byte file**
+- `/bin/sh` is a **0-byte file**
+
+The boot image mixes a generic ramdisk from the vidofnir Halium reference with
+OP5DA6L1's **stock** vendor ramdisk. The stock vendor ramdisk does not contain a
+usable `/bin/sh`, so the Halium shell-script init can never execute. This is a
+fundamental integration gap: no coherent initramfs was ever built for this
+device, which is why no device has ever booted.
+
+## Feasible repair (not yet done)
+A static aarch64 busybox exists at `scripts/base/arm64-busybox` (verified with
+`file`). A minimal coherent generic ramdisk could be assembled with
+`/bin/sh -> busybox` plus a small `/init` that mounts userdata, loop-mounts
+`root-${slot}.img` and `switch_root`s into it — or by staging the project's own
+`os/initramfs/init`. This is real engineering work (Phase 4/5), not a one-line
+patch, and requires another rebuild/sign/flash cycle.
+
+## Status
+- Step 72 remains NOT passed: slot B did not boot; bootloader fell back to
+  stock slot A after both attempts.
+- Device is currently back on stock Android slot A with ADB enabled.

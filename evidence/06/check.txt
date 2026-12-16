@@ -1,0 +1,5 @@
+foundation exit=0
+telephony exit=0
+--- static/simulation classification ---
+foundation: tests 1-5,7,9-13,15-26,28-31 are static/host checks; 27/31 inspect image contents
+telephony: LRD_TELEPHONY_SIMULATE=1 host-only, no real modem

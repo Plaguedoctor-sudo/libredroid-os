@@ -11,11 +11,14 @@
 set -euo pipefail
 
 ACTION="${1:-status}"
-STATE_DIR="/var/lib/libredroid/security"
-if ! mkdir -p "$STATE_DIR" 2>/dev/null; then
-    STATE_DIR="/run/libredroid/security"
-    mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR="${HOME:-/tmp}/.lrd/security"
-    mkdir -p "$STATE_DIR" 2>/dev/null || true
+STATE_DIR="${LRD_SECURITY_STATE_DIR:-/var/lib/libredroid/security}"
+if ! mkdir -p "$STATE_DIR" 2>/dev/null || [ ! -w "$STATE_DIR" ]; then
+    for cand in "/run/libredroid/security" "${HOME:-/tmp}/.lrd/security" "/tmp/libredroid/security-${UID:-0}"; do
+        if mkdir -p "$cand" 2>/dev/null && [ -w "$cand" ]; then
+            STATE_DIR="$cand"
+            break
+        fi
+    done
 fi
 chmod 0700 "$STATE_DIR" 2>/dev/null || true
 
@@ -114,12 +117,16 @@ enroll_fingerprint() {
     echo "[*] Enrolling biometric fingerprint ($finger)..."
 
     if command -v fprintd-enroll >/dev/null 2>&1; then
-        fprintd-enroll -f "$finger" 2>/dev/null || true
-        echo "$finger" > "$FPRINT_FILE"
-        chmod 0600 "$FPRINT_FILE" 2>/dev/null || true
-        echo "[+] Fingerprint '$finger' enrolled successfully (fprintd)."
+        if fprintd-enroll -f "$finger" 2>/dev/null; then
+            echo "$finger" > "$FPRINT_FILE"
+            chmod 0600 "$FPRINT_FILE" 2>/dev/null || true
+            echo "[+] Fingerprint '$finger' enrolled successfully (fprintd)."
+        else
+            echo "[-] Hardware biometric enrollment failed: no reader or enrollment rejected." >&2
+            exit 1
+        fi
     else
-        echo "[-] Hardware biometric enrollment unavailable: fprintd daemon not installed."
+        echo "[-] Hardware biometric enrollment unavailable: fprintd daemon not installed." >&2
         exit 1
     fi
 }
@@ -130,10 +137,6 @@ verify_fingerprint() {
         local user="${USER:-live}"
         if fprintd-verify "$user" 2>/dev/null; then
             echo "{\"status\":\"ok\",\"authenticated\":true,\"method\":\"biometric_fingerprint\"}"
-            return 0
-        elif [ -f "$FPRINT_FILE" ]; then
-            # Simulated fallback authentication when hardware reader is not physically connected
-            echo "{\"status\":\"ok\",\"authenticated\":true,\"method\":\"biometric_fingerprint_simulated\"}"
             return 0
         else
             echo "{\"status\":\"error\",\"authenticated\":false,\"message\":\"Biometric verification failed or canceled\"}"

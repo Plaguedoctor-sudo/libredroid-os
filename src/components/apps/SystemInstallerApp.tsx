@@ -28,10 +28,17 @@ export const SystemInstallerApp: React.FC = () => {
   const [deviceType, setDeviceType] = useState<TargetDeviceType>('pc');
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedDisk, setSelectedDisk] = useState('/dev/nvme0n1');
-  const [installMode, setInstallMode] = useState<'clean' | 'dualboot' | 'kiosk' | 'gsi' | 'sdcard' | 'qcow2'>('clean');
+  const [installMode, setInstallMode] = useState<'single' | 'ab'>('single');
+  const [luksEnabled, setLuksEnabled] = useState(false);
+  const [recoveryEnabled, setRecoveryEnabled] = useState(true);
+  const [hostnameInput, setHostnameInput] = useState('libredroid');
+  const [usernameInput, setUsernameInput] = useState('lrd');
+  const [passwordInput, setPasswordInput] = useState('');
   const [isFlashing, setIsFlashing] = useState(false);
   const [flashProgress, setFlashProgress] = useState(0);
   const [flashLogs, setFlashLogs] = useState<string[]>([]);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const [installSimulated, setInstallSimulated] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const [pcDisks, setPcDisks] = useState([
@@ -81,82 +88,90 @@ export const SystemInstallerApp: React.FC = () => {
     setTimeout(() => setCopiedCmd(null), 2500);
   };
 
-  const getLogSteps = () => {
-    switch (deviceType) {
-      case 'android':
-        return [
-          '[1/5] Probing ADB and fastboot device connection over USB...',
-          '[2/5] Inspecting OEM partition schema and Treble GSI compatibility...',
-          '[3/5] Applying Hardened SELinux policies and de-googling system packages...',
-          '[4/5] Deploying LibreDroid Standalone Launcher & microG IPC bridge...',
-          '[5/5] Android device provisioning complete! LibreDroid active.',
-        ];
-      case 'sbc':
-        return [
-          '[1/5] Initializing target SD Card / eMMC sector geometry...',
-          '[2/5] Writing U-Boot bootloader with DeviceTree overlays for Mali/Panfrost GPU...',
-          '[3/5] Flashing Alpine Linux aarch64 base kernel with ashmem & binder drivers...',
-          '[4/5] Pre-caching Waydroid container images and microG FOSS services...',
-          '[5/5] Flash verification complete! Insert SD card into SBC and power on.',
-        ];
-      case 'vm':
-        return [
-          '[1/5] Generating cloud-init metadata and QEMU virtio configuration...',
-          '[2/5] Creating 64GB sparse QCOW2 virtual drive with ext4 filesystem...',
-          '[3/5] Mounting squashfs rootfs and configuring virgl 3D hardware acceleration...',
-          '[4/5] Injecting network tap device and port forwards (3001, 5555, 22)...',
-          '[5/5] VM image deployed! Ready to launch via QEMU / Proxmox / VirtualBox.',
-        ];
-      case 'pc':
-      default:
-        return [
-          '[1/6] Scanning partition tables and checking UEFI boot entries...',
-          `[2/6] Partitioning ${selectedDisk} (ESP: 512MB, ROOTFS: Ext4, WAYDROID: 64GB)...`,
-          '[3/6] Deploying Linux 6.6 LTS Kernel with Ashmem & Binder IPC modules...',
-          '[4/6] Installing Waydroid containerized AOSP runtime with microG core...',
-          '[5/6] Writing GRUB2 EFI bootloader with touch navigation support...',
-          '[6/6] Installation completed! LibreDroid OS is ready to boot.',
-        ];
-    }
+  const buildCliInstallCmd = () => {
+    const base = `sudo lrd-install --auto --disk ${selectedDisk} --layout ${installMode} --luks ${luksEnabled ? '1' : '0'} --recovery ${recoveryEnabled ? '1' : '0'} --hostname ${hostnameInput || 'libredroid'} --username ${usernameInput || 'lrd'}`;
+    return luksEnabled ? `${base} --password '<YOUR_PASSPHRASE>' --yes` : `${base} --yes`;
   };
 
-  const startInstallation = () => {
+  const startInstallation = async () => {
+    setInstallError(null);
+    setInstallSimulated(false);
     setIsFlashing(true);
-    setFlashProgress(5);
-    const steps = getLogSteps();
-    setFlashLogs([steps[0]]);
+    setFlashProgress(20);
+    setFlashLogs([`[1/2] Validating target configuration (${deviceType.toUpperCase()} / ${selectedDisk})...`]);
 
-    if (deviceType === 'pc') {
-      fetch('/api/install/baremetal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          disk: selectedDisk,
-          layout: installMode === 'clean' ? 'single' : 'dualboot',
-          hostname: 'libredroid',
-          username: 'lrd'
-        }),
-      }).catch(() => {});
+    if (deviceType !== 'pc') {
+      setFlashProgress(100);
+      setInstallSimulated(true);
+      setFlashLogs([
+        `[1/2] Target profile selected: ${deviceType.toUpperCase()} (${selectedDisk})`,
+        '[2/2] Direct browser flashing is not supported for USB fastboot/SBC/VM targets — execute the CLI tool shown below.',
+      ]);
+      setIsFlashing(false);
+      setStep(4);
+      return;
     }
 
-    let current = 0;
-    const interval = setInterval(() => {
-      current++;
-      if (current < steps.length) {
-        setFlashProgress(Math.round(((current + 1) / steps.length) * 100));
-        setFlashLogs((prev) => [...prev, steps[current]]);
-      } else {
-        clearInterval(interval);
+    if (luksEnabled && passwordInput.length < 6) {
+      setInstallError('LUKS2 encryption requires a passphrase of at least 6 characters.');
+      setIsFlashing(false);
+      setFlashProgress(0);
+      return;
+    }
+
+    try {
+      const bridgeToken = (window as any).__LRD_BRIDGE_TOKEN__ || '';
+      const res = await fetch('/api/install/baremetal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bridgeToken ? { 'x-lrd-token': bridgeToken } : {}),
+        },
+        body: JSON.stringify({
+          confirm: 'YES_INSTALL_LIBREDROID',
+          disk: selectedDisk,
+          layout: installMode,
+          luks: luksEnabled,
+          recovery: recoveryEnabled,
+          hostname: hostnameInput || 'libredroid',
+          username: usernameInput || 'lrd',
+          ...(passwordInput ? { password: passwordInput } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      if (!res.ok || !data.ok) {
+        const msg = data.error || `Bare-metal install refused (HTTP ${res.status})`;
+        setInstallError(msg);
+        setFlashLogs((prev) => [...prev, `[ERROR] ${msg}`]);
+        setFlashProgress(0);
         setIsFlashing(false);
-        setStep(4);
-        addNotification({
-          appId: 'system_installer',
-          appName: 'OS Installer',
-          title: 'Installation Complete',
-          body: `LibreDroid successfully installed for target: ${deviceType.toUpperCase()}.`,
-        });
+        return;
       }
-    }, 900);
+
+      const outputLines = String(data.output || data.note || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      setFlashLogs((prev) => [...prev, ...outputLines]);
+      setFlashProgress(100);
+      setInstallSimulated(Boolean(data.simulated));
+      setIsFlashing(false);
+      setStep(4);
+      addNotification({
+        appId: 'system_installer',
+        appName: 'OS Installer',
+        title: data.simulated ? 'Pre-Flight Validated' : 'Installation Complete',
+        body: data.simulated
+          ? `Dry-run pre-flight passed for ${selectedDisk}; run sudo lrd-install on bare metal.`
+          : `LibreDroid installed to ${selectedDisk}.`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Bridge request failed';
+      setInstallError(msg);
+      setFlashLogs((prev) => [...prev, `[ERROR] ${msg}`]);
+      setFlashProgress(0);
+      setIsFlashing(false);
+    }
   };
 
   return (
@@ -419,41 +434,96 @@ export const SystemInstallerApp: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3 mt-4">
               <div
-                onClick={() => setInstallMode('clean')}
+                onClick={() => setInstallMode('single')}
                 className={`p-4 rounded-2xl border cursor-pointer transition-all ${
-                  installMode === 'clean'
+                  installMode === 'single'
                     ? 'bg-purple-900/30 border-purple-500 ring-1 ring-purple-500'
                     : 'bg-neutral-800/40 border-neutral-700 hover:bg-neutral-800'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <Disc size={20} className="text-purple-400" />
-                  {installMode === 'clean' && <Check size={16} className="text-purple-400" />}
+                  {installMode === 'single' && <Check size={16} className="text-purple-400" />}
                 </div>
-                <div className="text-sm font-bold text-white">Primary Independent OS</div>
+                <div className="text-sm font-bold text-white">Single-Slot GPT (Full Disk Wipe)</div>
                 <div className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                  Dedicates the storage drive to LibreDroid for optimum speed, full disk encryption, and isolated kernel sandboxing.
+                  Partitions the whole disk with ESP, dedicated /boot, /root, /store, /overlay, and optional LUKS2 /data.
                 </div>
               </div>
 
               <div
-                onClick={() => setInstallMode('dualboot')}
+                onClick={() => setInstallMode('ab')}
                 className={`p-4 rounded-2xl border cursor-pointer transition-all ${
-                  installMode === 'dualboot'
+                  installMode === 'ab'
                     ? 'bg-purple-900/30 border-purple-500 ring-1 ring-purple-500'
                     : 'bg-neutral-800/40 border-neutral-700 hover:bg-neutral-800'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <Layers size={20} className="text-amber-400" />
-                  {installMode === 'dualboot' && <Check size={16} className="text-purple-400" />}
+                  {installMode === 'ab' && <Check size={16} className="text-purple-400" />}
                 </div>
-                <div className="text-sm font-bold text-white">Dual-Boot Side-by-Side</div>
+                <div className="text-sm font-bold text-white">A/B Immutable Slots (Full Disk Wipe)</div>
                 <div className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                  Preserves your existing OS (Windows/macOS/Linux) and configures a touch-friendly GRUB2 boot menu.
+                  Creates dual LRD-ROOT-A / LRD-ROOT-B partitions plus ESP, /boot, /store, /overlay, and /data for atomic OTA updates.
                 </div>
               </div>
             </div>
+
+            {deviceType === 'pc' && (
+              <div className="bg-neutral-800/40 border border-neutral-700/80 rounded-2xl p-4 space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-neutral-400 block">Hostname</span>
+                    <input
+                      type="text"
+                      value={hostnameInput}
+                      onChange={(e) => setHostnameInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-white font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-neutral-400 block">Admin Username</span>
+                    <input
+                      type="text"
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-white font-mono"
+                    />
+                  </label>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={luksEnabled}
+                      onChange={(e) => setLuksEnabled(e.target.checked)}
+                    />
+                    <span>Encrypt /data with LUKS2 (Argon2id)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={recoveryEnabled}
+                      onChange={(e) => setRecoveryEnabled(e.target.checked)}
+                    />
+                    <span>Create Recovery Partition</span>
+                  </label>
+                </div>
+                <label className="space-y-1 block">
+                  <span className="text-neutral-400 block">
+                    User / Encryption Passphrase {luksEnabled ? '(required, min 6 chars)' : '(optional, min 6 chars)'}
+                  </span>
+                  <input
+                    type="password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-white font-mono"
+                  />
+                </label>
+              </div>
+            )}
 
             {/* Quick Live ISO Download Action */}
             <div className="p-3 bg-neutral-800/60 rounded-xl border border-neutral-700 flex items-center justify-between text-xs">
@@ -461,7 +531,7 @@ export const SystemInstallerApp: React.FC = () => {
                 <Disc size={16} className="text-purple-400" />
                 <div>
                   <span className="font-semibold text-white">Bootable Live ISO Image</span>
-                  <span className="text-neutral-400 ml-2 font-mono">(111 MB • Dual EFI/BIOS)</span>
+                  <span className="text-neutral-400 ml-2 font-mono">(Hybrid UEFI / BIOS GPT)</span>
                 </div>
               </div>
               <a
@@ -506,22 +576,28 @@ export const SystemInstallerApp: React.FC = () => {
                 <span className="font-mono text-white font-semibold">{deviceType === 'pc' ? 'x86_64 UEFI/BIOS' : 'ARM64 / aarch64'}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-neutral-700/60">
-                <span className="text-neutral-400">Installation Mode</span>
-                <span className="text-white capitalize">{installMode}</span>
+                <span className="text-neutral-400">Installation Layout</span>
+                <span className="text-white uppercase font-mono">{installMode}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-neutral-700/60">
-                <span className="text-neutral-400">Base System</span>
-                <span className="text-white">Independent Hardened Linux 6.6 LTS + Waydroid AOSP</span>
+                <span className="text-neutral-400">Installer Pipeline</span>
+                <span className="text-white font-mono">GPT + ESP FAT32 + GRUB2 / systemd-boot</span>
               </div>
               <div className="flex justify-between py-1 border-b border-neutral-700/60">
-                <span className="text-neutral-400">App Runtimes</span>
-                <span className="text-emerald-400 font-semibold">Native Android APKs + Linux Flatpak + Apple Darwin</span>
+                <span className="text-neutral-400">LUKS2 Encryption</span>
+                <span className="text-white font-mono">{luksEnabled ? 'Enabled (/data Argon2id)' : 'Disabled'}</span>
               </div>
               <div className="flex justify-between py-1">
-                <span className="text-neutral-400">Privacy & Freedom</span>
-                <span className="text-purple-300 font-semibold">100% De-Googled / FOSS Certified</span>
+                <span className="text-neutral-400">Destructive Confirmation</span>
+                <span className="text-amber-400 font-semibold">Full target erasure requires live boot + root</span>
               </div>
             </div>
+
+            {installError && (
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono">
+                {installError}
+              </div>
+            )}
 
             {isFlashing ? (
               <div className="space-y-3 pt-2">
@@ -567,27 +643,39 @@ export const SystemInstallerApp: React.FC = () => {
               <CheckCircle size={36} />
             </div>
             <div>
-              <h2 className="text-xl font-bold">LibreDroid OS Deployed Successfully!</h2>
+              <h2 className="text-xl font-bold">
+                {installSimulated ? 'Pre-Flight Validation Passed (Disk Not Modified)' : 'LibreDroid OS Deployed Successfully!'}
+              </h2>
               <p className="text-xs text-neutral-400 mt-1 max-w-md mx-auto">
-                Target <span className="text-purple-300 font-semibold">{deviceType.toUpperCase()}</span> is configured with full native Android APK runtime and hardened security layers.
+                {installSimulated
+                  ? `Configuration validated for ${deviceType.toUpperCase()} (${selectedDisk}). Run the root installer command below from live boot or host terminal to write partitions.`
+                  : `Target ${deviceType.toUpperCase()} (${selectedDisk}) has been partitioned and configured for bare-metal boot.`}
               </p>
             </div>
+
+            {flashLogs.length > 0 && (
+              <div className="bg-black/80 p-3 rounded-xl font-mono text-[11px] text-emerald-400 max-h-36 overflow-y-auto space-y-1 border border-neutral-800 max-w-lg mx-auto text-left">
+                {flashLogs.map((log, i) => (
+                  <div key={i}>{log}</div>
+                ))}
+              </div>
+            )}
 
             {/* Terminal Commands Box */}
             <div className="bg-neutral-800/60 border border-neutral-700 p-4 rounded-2xl max-w-lg mx-auto text-left text-xs space-y-3">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">Manual Terminal Commands:</span>
+                <span className="font-semibold text-white">Bare-Metal Terminal Commands:</span>
                 <span className="text-[10px] text-neutral-400 font-mono">One-click copy</span>
               </div>
 
               {deviceType === 'pc' && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-neutral-400">Flash to USB Flash Drive:</div>
+                  <div className="text-[11px] text-neutral-400">Install directly to {selectedDisk}:</div>
                   <div
-                    onClick={() => copyToClipboard('sudo dd if=libredroid-x86_64-0.1.0.iso of=/dev/sdX bs=4M status=progress && sync')}
+                    onClick={() => copyToClipboard(buildCliInstallCmd())}
                     className="bg-black p-2 rounded-xl font-mono text-[11px] text-purple-300 break-all border border-neutral-800 cursor-pointer flex justify-between items-center hover:border-purple-600"
                   >
-                    <span>sudo dd if=libredroid-x86_64-0.1.0.iso of=/dev/sdX bs=4M status=progress && sync</span>
+                    <span>{buildCliInstallCmd()}</span>
                     <Copy size={13} className="shrink-0 ml-2 text-neutral-400" />
                   </div>
                 </div>
@@ -595,19 +683,19 @@ export const SystemInstallerApp: React.FC = () => {
 
               {deviceType === 'android' && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-neutral-400">Launch Standalone Kiosk or Restore:</div>
+                  <div className="text-[11px] text-neutral-400">Flash LibreMobile Bundle or Restore Stock:</div>
                   <div
-                    onClick={() => copyToClipboard('./installer/freeze-stock-launcher.sh')}
+                    onClick={() => copyToClipboard('./scripts/flash-libremobile.sh --device OP5DA6L1 --slot b --wipe-userdata')}
                     className="bg-black p-2 rounded-xl font-mono text-[11px] text-purple-300 break-all border border-neutral-800 cursor-pointer flex justify-between items-center hover:border-purple-600 mb-1"
                   >
-                    <span>./installer/freeze-stock-launcher.sh</span>
+                    <span>./scripts/flash-libremobile.sh --device OP5DA6L1 --slot b --wipe-userdata</span>
                     <Copy size={13} className="shrink-0 ml-2 text-neutral-400" />
                   </div>
                   <div
-                    onClick={() => copyToClipboard('./installer/restore-stock-os.sh')}
+                    onClick={() => copyToClipboard('./installer/emergency-restore.sh OP5DA6L1')}
                     className="bg-black p-2 rounded-xl font-mono text-[11px] text-emerald-400 break-all border border-neutral-800 cursor-pointer flex justify-between items-center hover:border-emerald-600"
                   >
-                    <span>./installer/restore-stock-os.sh</span>
+                    <span>./installer/emergency-restore.sh OP5DA6L1</span>
                     <Copy size={13} className="shrink-0 ml-2 text-neutral-400" />
                   </div>
                 </div>
@@ -615,12 +703,12 @@ export const SystemInstallerApp: React.FC = () => {
 
               {deviceType === 'sbc' && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-neutral-400">Flash Raspberry Pi SD Card:</div>
+                  <div className="text-[11px] text-neutral-400">Build GPT disk image & flash storage:</div>
                   <div
-                    onClick={() => copyToClipboard('xzcat libredroid-rpi-arm64.img.xz | sudo dd of=/dev/mmcblk0 bs=4M status=progress && sync')}
+                    onClick={() => copyToClipboard('./os/install/lrd-mkdisk --source out/rootfs --kernel out/iso/live/vmlinuz --initrd out/iso/live/initrd.img --out libredroid-disk.img')}
                     className="bg-black p-2 rounded-xl font-mono text-[11px] text-purple-300 break-all border border-neutral-800 cursor-pointer flex justify-between items-center hover:border-purple-600"
                   >
-                    <span>xzcat libredroid-rpi-arm64.img.xz | sudo dd of=/dev/mmcblk0 bs=4M status=progress && sync</span>
+                    <span>./os/install/lrd-mkdisk --source out/rootfs --kernel out/iso/live/vmlinuz --initrd out/iso/live/initrd.img --out libredroid-disk.img</span>
                     <Copy size={13} className="shrink-0 ml-2 text-neutral-400" />
                   </div>
                 </div>
@@ -628,12 +716,12 @@ export const SystemInstallerApp: React.FC = () => {
 
               {deviceType === 'vm' && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-neutral-400">Launch in QEMU with 3D acceleration:</div>
+                  <div className="text-[11px] text-neutral-400">Launch built ISO in QEMU:</div>
                   <div
-                    onClick={() => copyToClipboard('qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -cdrom libredroid-x86_64-0.1.0.iso -vga virtio')}
+                    onClick={() => copyToClipboard('./os/build/06-qemu-test.sh')}
                     className="bg-black p-2 rounded-xl font-mono text-[11px] text-purple-300 break-all border border-neutral-800 cursor-pointer flex justify-between items-center hover:border-purple-600"
                   >
-                    <span>qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -cdrom libredroid-x86_64-0.1.0.iso -vga virtio</span>
+                    <span>./os/build/06-qemu-test.sh</span>
                     <Copy size={13} className="shrink-0 ml-2 text-neutral-400" />
                   </div>
                 </div>

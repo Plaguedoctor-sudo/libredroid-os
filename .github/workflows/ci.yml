@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: LibreDroid CI Verification
+
+on:
+  push:
+    branches: ["master", "main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["master", "main"]
+
+jobs:
+  verify:
+    name: Strict Lint, Build, Behavioral Security & Subsystem Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc g++ make pkg-config jq nftables systemd systemd-container \
+            python3 python3-cryptography cryptsetup-bin socat openssl \
+            shellcheck qemu-utils dosfstools e2fsprogs mtools gdisk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install npm dependencies
+        run: npm ci --no-audit --fund=false
+
+      - name: Run production Vite + TypeScript build
+        run: npm run build
+
+      - name: Generate CycloneDX SBOM from step 16 manifest
+        run: python3 scripts/generate-sbom.py
+
+      - name: Run strict static linter
+        run: ./os/audit/lrd-lint --strict
+
+      - name: Run behavioral test suite (npm test)
+        run: npm test

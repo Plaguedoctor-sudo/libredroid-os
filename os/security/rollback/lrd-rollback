@@ -8,30 +8,90 @@
 #              consistently, and any inconsistency is detectable.
 #   advisory   nothing checks it at boot; lrd-rollback check reports it
 set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STORE="${LRD_STORE:-/store}"
 MISC=/dev/block/by-name/misc
-SLOT="$(sed -n 's/.*androidboot.slot_suffix=_\([ab]\).*/\1/p' /proc/cmdline 2>/dev/null || echo a)"
-CMDIDX="$(sed -n 's/.*lrd\.rollback_index=\([0-9]*\).*/\1/p' /proc/cmdline 2>/dev/null || echo '')"
-META="$STORE/verity/lrd-verity_${SLOT}.json"
-C1="$STORE/rollback/counter"
-C2="$STORE/rollback/counter.bak"
+CMDLINE_FILE="${LRD_CMDLINE:-/proc/cmdline}"
+SLOT="${LRD_SLOT:-$(sed -n 's/.*androidboot.slot_suffix=_\([ab]\).*/\1/p' "$CMDLINE_FILE" 2>/dev/null || echo a)}"
+SLOT="${SLOT#_}"
+[ -z "$SLOT" ] && SLOT="a"
+CMDIDX="$(sed -n 's/.*\(?:lrd\|androidboot\.vbmeta\)\.rollback_index=\([0-9]*\).*/\1/p' "$CMDLINE_FILE" 2>/dev/null | head -1 || echo '')"
+if [ -z "$CMDIDX" ]; then
+  CMDIDX="$(tr ' ' '\n' < "$CMDLINE_FILE" 2>/dev/null | sed -n -e 's/^lrd\.rollback_index=//p' -e 's/^androidboot\.vbmeta\.rollback_index=//p' | head -1 || true)"
+fi
+META="${LRD_VERITY_META:-$STORE/verity/lrd-verity_${SLOT}.json}"
+C1="${LRD_COUNTER_PRIMARY:-$STORE/rollback/counter}"
+C2="${LRD_COUNTER_BACKUP:-$STORE/rollback/counter.bak}"
+RPMB_FILE="${LRD_RPMB_COUNTER:-}"
 say(){ printf '\033[1;36m::\033[0m %s\n' "$*"; }
 
+avbtool_bin() {
+  if command -v avbtool >/dev/null 2>&1; then
+    echo "avbtool"
+  elif [ -f "${SCRIPT_DIR}/../../../android/avb/avbtool.py" ]; then
+    echo "python3 ${SCRIPT_DIR}/../../../android/avb/avbtool.py"
+  elif [ -f "/usr/lib/lrd/avbtool.py" ]; then
+    echo "python3 /usr/lib/lrd/avbtool.py"
+  else
+    return 1
+  fi
+}
+
 avb_supported() {
+  [ -n "${LRD_VBMETA_IMG:-}" ] && [ -r "${LRD_VBMETA_IMG}" ] && return 0
   [ -e /dev/block/by-name/avb_custom_key ] && return 0
-  command -v avbtool >/dev/null 2>&1 && return 0
+  [ -e /dev/block/by-name/vbmeta ] || [ -e "/dev/block/by-name/vbmeta_${SLOT}" ] && return 0
+  avbtool_bin >/dev/null 2>&1 && return 0
   return 1
 }
+
+read_avb_index() {
+  local tool max_idx=0 v idx
+  tool="$(avbtool_bin 2>/dev/null || true)"
+  [ -n "$tool" ] || { echo 0; return 0; }
+  for v in "${LRD_VBMETA_IMG:-}" "/dev/block/by-name/vbmeta_${SLOT}" "/dev/block/by-name/vbmeta"; do
+    [ -n "$v" ] && [ -r "$v" ] || continue
+    idx="$($tool info_image --image "$v" 2>/dev/null | sed -n 's/^[[:space:]]*Rollback Index:[[:space:]]*//p' | head -1 || true)"
+    if [[ "$idx" =~ ^[0-9]+$ ]] && [ "$idx" -gt "$max_idx" ]; then
+      max_idx="$idx"
+    fi
+  done
+  echo "$max_idx"
+}
+
+read_rpmb_index() {
+  local idx=0
+  if [ -n "$RPMB_FILE" ] && [ -r "$RPMB_FILE" ]; then
+    idx="$(tr -dc '0-9' < "$RPMB_FILE" 2>/dev/null || echo 0)"
+  fi
+  [[ "$idx" =~ ^[0-9]+$ ]] || idx=0
+  echo "$idx"
+}
+
+read_immutable_floor() {
+  local avb_idx rpmb_idx cmd_idx floor=0
+  avb_idx="$(read_avb_index)"
+  rpmb_idx="$(read_rpmb_index)"
+  cmd_idx="${CMDIDX:-0}"
+  [[ "$cmd_idx" =~ ^[0-9]+$ ]] || cmd_idx=0
+  for x in "$avb_idx" "$rpmb_idx" "$cmd_idx"; do
+    [ "$x" -gt "$floor" ] && floor="$x"
+  done
+  echo "$floor"
+}
+
 bootloader_locked() {
-  grep -q 'androidboot.flash.locked=1' /proc/cmdline 2>/dev/null
+  grep -q 'androidboot.flash.locked=1' "$CMDLINE_FILE" 2>/dev/null
 }
 
 read_counters() {
-  local a b
+  local a b max_sw
   a="$(cat "$C1" 2>/dev/null || echo 0)"
   b="$(cat "$C2" 2>/dev/null || echo 0)"
-  # the max wins: deleting one copy does not lower the floor
-  echo "$(( a > b ? a : b ))"
+  [[ "$a" =~ ^[0-9]+$ ]] || a=0
+  [[ "$b" =~ ^[0-9]+$ ]] || b=0
+  max_sw=$(( a > b ? a : b ))
+  echo "$max_sw"
 }
 
 case "${1:-check}" in
@@ -48,55 +108,69 @@ status)
   ;;
 
 check)
-  [ -f "$META" ] || { say "no metadata — cannot check"; exit 0; }
+  [ -f "$META" ] || { say "no metadata — cannot check"; exit 1; }
   meta_idx="$(jq -r '.rollbackIndex // 0' "$META" 2>/dev/null || echo 0)"
-  counter="$(read_counters)"
+  sw_counter="$(read_counters)"
+  avb_idx="$(read_avb_index)"
+  rpmb_idx="$(read_rpmb_index)"
+  imm_floor="$(read_immutable_floor)"
+  effective_floor=$(( sw_counter > imm_floor ? sw_counter : imm_floor ))
   verdict=ok
 
-  # 1. metadata vs counter
-  if [ "$meta_idx" -lt "$counter" ]; then
-    say "ROLLBACK: metadata index $meta_idx < counter $counter"
+  # 1. detect manual rollback of writable /store counter below immutable AVB/RPMB/cmdline floor
+  if [ "$imm_floor" -gt 0 ] && [ "$sw_counter" -lt "$imm_floor" ] && { [ -f "$C1" ] || [ -f "$C2" ]; }; then
+    say "TAMPER: writable counter ($sw_counter) rolled back below immutable floor ($imm_floor)"
+    verdict=counter_tamper
+  fi
+  # 2. metadata vs effective floor (immutable floor + redundant store counters)
+  if [ "$meta_idx" -lt "$effective_floor" ]; then
+    say "ROLLBACK: metadata index $meta_idx < effective floor $effective_floor (sw=$sw_counter imm=$imm_floor)"
     verdict=rollback
   fi
-  # 2. cmdline vs metadata: catches a rolled-back boot image with a fresh rootfs
+  # 3. cmdline vs metadata: catches a rolled-back boot image with a fresh rootfs
   if [ -n "$CMDIDX" ] && [ "$CMDIDX" != "$meta_idx" ]; then
     say "MISMATCH: boot image says index $CMDIDX, rootfs metadata says $meta_idx"
     verdict=mismatch
   fi
-  # 3. AVB index, if readable
-  if avb_supported; then
-    for v in /dev/block/by-name/vbmeta /dev/block/by-name/vbmeta_a /dev/block/by-name/vbmeta_b; do
-      [ -r "$v" ] || continue
-      avb_idx="$(avbtool info_image --image "$v" 2>/dev/null | sed -n 's/^Rollback Index:[[:space:]]*//p' | head -1)"
-      [ -n "$avb_idx" ] && [ "$avb_idx" != "$meta_idx" ] && {
-        say "AVB rollback index $avb_idx != metadata $meta_idx"
-        [ "$verdict" = ok ] && verdict=mismatch
-      }
-    done
+  # 4. AVB index vs metadata
+  if [ "$avb_idx" -gt 0 ] && [ "$avb_idx" -gt "$meta_idx" ]; then
+    say "ROLLBACK: AVB vbmeta index $avb_idx > metadata $meta_idx"
+    verdict=rollback
   fi
 
-  mkdir -p /run/lrd
-  jq -nc --arg v "$verdict" --argjson m "$meta_idx" --argjson c "$counter" \
+  RUN_DIR="${LRD_RUN_DIR:-/run}"
+  mkdir -p "$RUN_DIR/lrd" 2>/dev/null || true
+  jq -nc --arg v "$verdict" --argjson m "$meta_idx" --argjson c "$effective_floor" \
+    --argjson sw "$sw_counter" --argjson imm "$imm_floor" \
+    --argjson avb_idx "$avb_idx" --argjson rpmb_idx "$rpmb_idx" \
     --arg cmd "${CMDIDX:-}" --arg locked "$(bootloader_locked && echo true || echo false)" \
     --argjson avb "$(avb_supported && echo true || echo false)" \
-    '{verdict:$v, metadataIndex:$m, counter:$c, cmdlineIndex:$cmd,
+    '{verdict:$v, metadataIndex:$m, counter:$c, swCounter:$sw, immutableFloor:$imm,
+      avbIndex:$avb_idx, rpmbIndex:$rpmb_idx, cmdlineIndex:$cmd,
       bootloaderLocked:($locked=="true"), avbAvailable:$avb,
       enforcement: (if $avb and $locked=="true" then "enforced"
-                    elif $avb then "redundant" else "advisory" end)}' > /run/lrd/rollback.json
+                    elif $imm > 0 then "avb-immutable-floor"
+                    elif $avb then "redundant" else "advisory" end)}' > "$RUN_DIR/lrd/rollback.json" 2>/dev/null || true
 
-  echo "verdict: $verdict"
-  [ "$verdict" = ok ] || logger -t lrd-rollback "ROLLBACK DETECTED: $verdict" 2>/dev/null || true
+  echo "verdict: $verdict (meta=$meta_idx, sw=$sw_counter, imm_floor=$imm_floor)"
+  if [ "$verdict" != ok ]; then
+    logger -t lrd-rollback "ROLLBACK DETECTED: $verdict" 2>/dev/null || true
+    exit 3
+  fi
   exit 0
   ;;
 
 advance)
   # called after a successful update to the new slot
   idx="${2:-$(jq -r '.rollbackIndex // 0' "$META" 2>/dev/null || echo 0)}"
-  mkdir -p "$STORE/rollback"
-  cur="$(read_counters)"
-  [ "$idx" -le "$cur" ] && { say "counter already at $cur"; exit 0; }
+  mkdir -p "$(dirname "$C1")" "$(dirname "$C2")"
+  sw_cur="$(read_counters)"
+  imm_cur="$(read_immutable_floor)"
+  cur=$(( sw_cur > imm_cur ? sw_cur : imm_cur ))
+  [ "$idx" -lt "$cur" ] && { say "REFUSED: cannot lower counter from $cur to $idx" >&2; exit 3; }
+  [ "$idx" -eq "$sw_cur" ] && { say "counter already at $cur"; exit 0; }
   echo "$idx" > "$C1"; echo "$idx" > "$C2"; sync
-  say "counter advanced $cur -> $idx (both copies)"
+  say "counter advanced $sw_cur -> $idx (both copies)"
   ;;
 
 seal)

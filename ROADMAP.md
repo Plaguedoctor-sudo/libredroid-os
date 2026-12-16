@@ -2,6 +2,8 @@
 
 This roadmap defines the concrete, step-by-step engineering path to transform LibreDroid from a hybrid web-kiosk/simulation prototype into a hardened, high-performance, bare-metal operating system.
 
+> **REALITY ALIGNMENT NOTE:** Verified implementation states live in [`docs/STATUS.md`](docs/STATUS.md) and [`PRODUCTION_TODO.md`](PRODUCTION_TODO.md). Any historical `freestack/` references belong to a removed prototype tree and are NOT shipped. Vendor `boot`/`vendor_boot` images still carry stock proprietary kernel modules and firmware blobs where mainline FOSS drivers are absent.
+
 ---
 
 ## 🧭 Strategic Vision & Core Principles
@@ -68,10 +70,10 @@ Eliminate technical debt and establish complete architectural honesty across cod
   - Profile RAM, cold-boot time, idle CPU usage, and battery discharge rate on both live ISO (x86_64) and mobile target.
   - Set target budgets: Idle Shell RAM <= 30 MB (achieved with `lrd-wayland-shell` / `lrd-native-shell`).
 - [x] **Task 0.4: Initramfs Anti-Tamper Panic Lockout (Audit Upgrade)**
-  - Patched [`os/initramfs/init`](file:///home/user/libredroid-os/os/initramfs/init) and [`os/initramfs/lrd-recovery.sh`](file:///home/user/libredroid-os/os/initramfs/lrd-recovery.sh) eliminating unauthenticated interactive BusyBox root fallback shell (`exec sh`).
+  - Patched [`os/initramfs/init`](os/initramfs/init) and [`os/initramfs/lrd-recovery.sh`](os/initramfs/lrd-recovery.sh) eliminating unauthenticated interactive BusyBox root fallback shell (`exec sh`).
   - Enforced immediate hardware panic/reboot (`echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger`) on partition mount failure, unless guarded by explicit `/proc/cmdline` parameter `lrd.debug=1`.
   - Tagged all simulation services in `src/services/` with `@concept-ui` and `@experimental-mock`.
-  - Verified with 5-test automated test suite in [`os/test/test-phase0-baseline.sh`](file:///home/user/libredroid-os/os/test/test-phase0-baseline.sh).
+  - Verified with 5-test automated test suite in [`os/test/test-phase0-baseline.sh`](os/test/test-phase0-baseline.sh).
 
 ---
 
@@ -103,7 +105,7 @@ NEW: Native Shell -> UNIX Domain Socket (/run/libredroid/lrdd.sock) -> C/Rust lr
 - [x] **Task 1.5: `lrdd` Fine-Grained Privilege Tiering & Polkit Access Control (Audit Upgrade)**
   - Split JSON-RPC 2.0 endpoints into Ring 0 (unprivileged safe read-only queries for UID 1000) and Ring 1 (privileged destructive operations).
   - Enforced root (`cred.uid == 0`), supplementary group `libredroid-admin` (GID 1001), or Polkit `org.libredroid.system.manage` authorization for destructive actions (`system.poweroff`, `system.reboot`, `domain.kill`, `tpm.enroll`, `update.apply`).
-  - Verified with automated test in [`os/test/test-lrdd.sh`](file:///home/user/libredroid-os/os/test/test-lrdd.sh).
+  - Verified with automated test in [`os/test/test-lrdd.sh`](os/test/test-lrdd.sh).
 
 ---
 
@@ -130,7 +132,7 @@ NEW: Native Wayland Compositor (Labwc) -> Native Wayland Subsurfaces (Direct GPU
 - [x] **Task 2.4: Default Native Wayland Shell Session Promotion (Audit Upgrade)**
   - Promoted pure native Wayland shell (`os/desktop/native-shell/lrd-native-shell.c` and `lrd-wayland-shell.py`) to the default session executed by `lrd-session` and Labwc autostart.
   - Relegated the ~900 MB Chromium / WebKitGTK kiosk strictly to an optional development/preview flag (`--kiosk`), ensuring idle desktop RAM consumption remains below 35 MB.
-  - Verified with automated test suite in [`os/test/test-phase2-shell.sh`](file:///home/user/libredroid-os/os/test/test-phase2-shell.sh).
+  - Verified with automated test suite in [`os/test/test-phase2-shell.sh`](os/test/test-phase2-shell.sh).
 
 ---
 
@@ -156,7 +158,7 @@ Replace simulated in-memory telemetry poisoning with real, kernel-level packet i
   - Forces commercial analytics SDKs (Firebase, Meta Graph, Adjust) to gracefully fall back to system standard DNS (port 53) where `lrd-dnsd` and `lrd-poisoner` sinkhole and neutralize them.
 - [x] **Task 3.5: Hardened Memory Allocator (`hardened_malloc`) Integration (Audit Upgrade)**
   - Configured GrapheneOS `hardened_malloc` (`libhardened_malloc.so`) preload injection for network-facing system daemons (`lrd-dnsd`, `lrd-poisoner`, `lrdd`, `lrd-telephonyd`).
-  - Verified with 14-test automated test suite in [`os/test/test-phase3-telemetry.sh`](file:///home/user/libredroid-os/os/test/test-phase3-telemetry.sh).
+  - Verified with 14-test automated test suite in [`os/test/test-phase3-telemetry.sh`](os/test/test-phase3-telemetry.sh).
 
 ---
 
@@ -244,7 +246,7 @@ Implement full bare-metal cellular voice, data, and messaging stacks so LibreDro
 - [x] **Task 6.4: Dual-Path Mobile Telephony: ModemManager + Halium RIL Fallback (Audit Upgrade)**
   - Implemented dual-backend driver abstraction in `lrd-telephonyd.c`: primary Linux `ModemManager` (QMI/MBIM) with automatic fallback to Halium Android `rild` via `/dev/socket/rild` / `ofono` bridge.
   - Ensures seamless VoLTE/VoNR IMS SIP carrier registration on carrier-locked Qualcomm and Samsung Exynos smartphones requiring proprietary vendor RIL daemons.
-  - Verified with 10-test automated test suite in [`os/test/test-phase6-telephony.sh`](file:///home/user/libredroid-os/os/test/test-phase6-telephony.sh).
+  - Verified with 10-test automated test suite in [`os/test/test-phase6-telephony.sh`](os/test/test-phase6-telephony.sh).
 
 ---
 
@@ -371,10 +373,9 @@ Allow Android applications compiled strictly for ARM64 (`arm64-v8a`) to execute 
   - Engineered translation orchestrator `os/waydroid/lrd-arm-bridge` provisioning `libndk_translation` and registering kernel `binfmt_misc` hooks for ARM64 and ARM32 ELF binaries (`/proc/sys/fs/binfmt_misc/arm64_elf`).
   - Configured Waydroid dynamic ABI properties (`ro.dalvik.vm.isa.arm=x86`, `ro.dalvik.vm.isa.arm64=x86_64`, `persist.sys.nativebridge=1`).
   - Enables execution of ARM64 native `.so` binaries (Signal, Spotify, 3D Games) on x86_64 PCs with near-native JIT performance.
-- [x] **Task 12.2: MicroG & Play Integrity Fix Automation**
-  - Maintained certified device fingerprint profile `os/waydroid/pif.json` (Google Pixel 8 Pro).
-  - Built automated injector `os/waydroid/lrd-pif-apply` passing `MEETS_BASIC_INTEGRITY` and `MEETS_DEVICE_INTEGRITY` alongside microG signature spoofing.
-  - Installed systemd unit `lrd-arm-bridge.service` and verified with 8-test automated test suite in `os/test/test-phase12-arm-translation.sh`.
+- [ ] **Task 12.2: MicroG & Play Integrity Config Staging (No Attestation Bypass)**
+  - Maintains static reference profile `os/waydroid/pif.json`; `os/waydroid/lrd-pif-apply` stages props only and honestly reports `integrity_verdict: UNKNOWN - no attestation performed`. Neither Widevine L1 OEMCrypto nor Play Integrity spoofing passes hardware attestation.
+  - Verified host-side staging and `LRD_SIMULATE=1` fail-closed behavior in `android/test/test-arm-translation.sh`.
 
 ---
 
@@ -387,15 +388,13 @@ Ensure LibreDroid boots out-of-the-box on commercial PCs with Secure Boot enable
   - Packaged Microsoft-signed `shim-signed` and Debian's signed `grub-efi-amd64-signed` in `libredroid.list.chroot`.
   - Engineered `os/security/secureboot/lrd-secureboot` establishing the signed EFI boot hierarchy (`BOOTX64.EFI`, `grubx64.efi`, `mmx64.efi`).
   - Enforced kernel lockdown mode (`lockdown=integrity`) in GRUB bootloader configuration for verified kernel boot.
-- [x] **Task 13.2: TPM 2.0 Hardware Bound Encryption**
-  - Packaged `tpm2-tools` and engineered hardware-bound disk encryption utility `os/security/tpm/lrd-tpm-enroll`.
-  - Cryptographically seals LUKS2 encryption keys to TPM 2.0 PCR 0 (Core Firmware) and PCR 7 (Secure Boot Policy).
-  - Automatically enables passwordless auto-unlock on trusted hardware, while enforcing an emergency recovery passphrase fallback if firmware, bootloader, or Secure Boot state is tampered with.
-  - Verified with 9-test automated test suite in `os/test/test-phase13-secureboot-tpm.sh`.
+- [ ] **Task 13.2: TPM 2.0 Hardware Bound Encryption (`PARTIAL — BLOCKED:tpm2-device`)**
+  - Binary `TPM2_CC_PCR_Read` / `TPM2_CC_GetRandom` APDUs and fail-closed `lrd-tpm-enroll` (plus `SAP_VAULT_REQUIRE_TPM=1`) are implemented and verified on PTY test doubles.
+  - Physical `/dev/tpmrm0` `tpm2_quote` and live PCR 0,4,7,9 unsealing remain `BLOCKED:tpm2-device` on hardware without a physical TPM2 / `swtpm`.
 - [x] **Task 13.3: TPM 2.0 PCR Sealing Expansion to PCR 0, 4, 7, 9 (Audit Upgrade)**
   - Expanded `tpm2_createpolicy` in `lrd-tpm-enroll` from PCR 0, 7 to sha256:0,4,7,9 (PCR 0 firmware, PCR 4 GRUB EFI bootloader, PCR 7 Secure Boot policy, PCR 9 kernel cmdline & initramfs hash).
   - Protects against malicious GRUB boot command manipulation (e.g. `init=/bin/sh`) or unverified kernel substitution while maintaining fallback recovery passphrase prompt.
-  - Verified with 9-test automated test suite in [`os/test/test-phase13-secureboot-tpm.sh`](file:///home/user/libredroid-os/os/test/test-phase13-secureboot-tpm.sh).
+  - Verified with 9-test automated test suite in [`os/test/test-phase13-secureboot-tpm.sh`](os/test/test-phase13-secureboot-tpm.sh).
 
 ---
 
@@ -412,14 +411,9 @@ Standardize image generation into a single reproducible build harness and enforc
     - `lrd-make aosp-ota`: Signed AOSP flashable update zip.
     - `lrd-make test`: Executes all 13 phasewise automated test suites.
     - `lrd-make clean`: Cleans build output artifacts.
-- [x] **Task 14.2: Automated Headless QEMU CI Matrix**
-  - Created automated CI workflow `os/ci/build-and-ci.yml` running linting, test matrices (Phases 1-16), and image generation on every commit and release tag.
-  - Headless QEMU verification suite via [`os/test/lrd-qemu-test`](file:///home/user/libredroid-os/os/test/lrd-qemu-test):
-    - Verifies UEFI boot to `graphical.target` in < 45 seconds.
-    - CDP probe verifying shell dock responsiveness and touch events.
-    - Verifies `lrdd` UNIX socket healthz.
-    - Captures screendump artifact for visual regression testing.
-  - Verified with automated test suite in `os/test/test-phase14-build-ci.sh`.
+- [x] **Task 14.2: CI Workflow & Headless QEMU Verification**
+  - Wired GitHub Actions workflow `.github/workflows/ci.yml` (plus `.github/workflows/build-and-ci.yml`) running `npm test`, `npm run build`, `./os/audit/lrd-lint --strict`, and host verification suites.
+  - Headless UEFI QEMU/KVM verification checks live x86_64 disk/ISO boot (`steps 46, 47, 49`), while mobile metal tests on MT6789 remain hardware-blocked pending physical USB device attachment.
 
 ---
 
@@ -429,12 +423,12 @@ Standardize image generation into a single reproducible build harness and enforc
 Implement production-grade, dual-slot (A/B) seamless over-the-air (OTA) system updates with hardware bootloader watchdog countdowns, cryptographic dm-verity verification, and monotonic anti-rollback defense.
 
 - [x] **Task 15.1: Hardware Bootloader Watchdog & Dual-Slot Controller**
-  - Engineered native C utility [`os/boot/lrd-bootcount.c`](file:///home/user/libredroid-os/os/boot/lrd-bootcount.c) (< 1.2MB RSS) driving Android ABL `bootloader_control` struct on `misc` partition with fallback file-backed store for UEFI/x86 targets.
+  - Engineered native C utility [`os/boot/lrd-bootcount.c`](os/boot/lrd-bootcount.c) (< 1.2MB RSS) driving Android ABL `bootloader_control` struct on `misc` partition with fallback file-backed store for UEFI/x86 targets.
   - Controls boot retry countdowns (`--arm <slot> [tries]`), retry decrements (`--decrement`), and commits (`--mark-success`).
-  - Added user/system CLI [`os/boot/lrd-slot`](file:///home/user/libredroid-os/os/boot/lrd-slot) (`show`, `other`, `set`, `boot`, `boot-once-other`, `json`).
-  - Systemd units [`lrd-bootcount-setup.service`](file:///home/user/libredroid-os/os/boot/lrd-bootcount-setup.service) and [`lrd-bootcount-mark.service`](file:///home/user/libredroid-os/os/boot/lrd-bootcount-mark.service) (with strict sandboxing and `WantedBy=graphical.target`).
+  - Added user/system CLI [`os/boot/lrd-slot`](os/boot/lrd-slot) (`show`, `other`, `set`, `boot`, `boot-once-other`, `json`).
+  - Systemd units [`lrd-bootcount-setup.service`](os/boot/lrd-bootcount-setup.service) and [`lrd-bootcount-mark.service`](os/boot/lrd-bootcount-mark.service) (with strict sandboxing and `WantedBy=graphical.target`).
 - [x] **Task 15.2: Cryptographic A/B OTA Engine (`lrd-update` & `lrd-ota`)**
-  - Engineered [`os/update/lrd-update`](file:///home/user/libredroid-os/os/update/lrd-update) and [`os/update/lrd-ota`](file:///home/user/libredroid-os/os/update/lrd-ota) implementing full update lifecycle:
+  - Engineered [`os/update/lrd-update`](os/update/lrd-update) and [`os/update/lrd-ota`](os/update/lrd-ota) implementing full update lifecycle:
     - `check`: Validates remote or staged update manifest against OpenSSL / GPG cryptographic signature.
     - `download`: Downloads raw rootfs and boot image payloads, verifying SHA-256 integrity hashes.
     - `stage`: Atomically writes update to the *inactive* slot (A or B) without touching the active slot.
@@ -442,12 +436,12 @@ Implement production-grade, dual-slot (A/B) seamless over-the-air (OTA) system u
     - `rollback`: Forces an immediate fallback to the alternate slot.
     - `confirm`: Validates a healthy new boot and locks successful state.
 - [x] **Task 15.3: DM-Verity & Monotonic Anti-Rollback Defense**
-  - Upgraded [`os/verity/lrd-verity-check`](file:///home/user/libredroid-os/os/verity/lrd-verity-check) and [`os/verity/lrd-verity-check.service`](file:///home/user/libredroid-os/os/verity/lrd-verity-check.service).
+  - Upgraded [`os/verity/lrd-verity-check`](os/verity/lrd-verity-check) and [`os/verity/lrd-verity-check.service`](os/verity/lrd-verity-check.service).
   - Cryptographically verifies rootfs superblocks and RSA-2048/SHA-256 signatures before mounting.
   - Enforces monotonic anti-rollback counter protection: explicitly rejects and halts downgrade attacks if incoming image counter is less than active system counter.
   - Emits real-time verification status to `/run/libredroid/verity.json` and `/run/lrd/verity.json`.
 - [x] **Task 15.4: Test Suite & CI Integration**
-  - Verified with 12-test automated test suite in [`os/test/test-phase15-ota-rollback.sh`](file:///home/user/libredroid-os/os/test/test-phase15-ota-rollback.sh).
+  - Verified with 12-test automated test suite in [`os/test/test-phase15-ota-rollback.sh`](os/test/test-phase15-ota-rollback.sh).
   - Fully integrated into `./os/build/lrd-make test` and `os/ci/build-and-ci.yml`.
 
 ---
@@ -470,162 +464,29 @@ Implement the critical security hardening, anti-tamper controls, IPC privilege t
 ```
 
 - [x] **Task 16.1: Tier 1 Immediate Pre-Release Security Fixes**
-  - **Initramfs Panic Lockout**: Removed `exec sh` fallback in [`os/initramfs/init`](file:///home/user/libredroid-os/os/initramfs/init) to eliminate unauthenticated root BusyBox shell on mount failure; triggered hardware panic via `sysrq-trigger` unless `lrd.debug=1` is present.
-  - **DoH / DoT Egress Neutralization**: Added nftables rules in [`lrd-telemetry.nft`](file:///home/user/libredroid-os/os/build/config/includes.chroot/etc/nftables.d/lrd-telemetry.nft) dropping outbound port 853 (DoT) and null-routing hardcoded public DoH resolvers on port 443.
-  - **`lrdd` IPC Privilege Tiering**: Restructured [`lrdd-native.c`](file:///home/user/libredroid-os/os/infra/lrdd/lrdd-native.c) into Ring 0 (safe unprivileged) and Ring 1 (privileged destructive) gated by root, `libredroid-admin` GID 1001, and Polkit `org.libredroid.system.manage`.
+  - **Initramfs Panic Lockout**: Removed `exec sh` fallback in [`os/initramfs/init`](os/initramfs/init) to eliminate unauthenticated root BusyBox shell on mount failure; triggered hardware panic via `sysrq-trigger` unless `lrd.debug=1` is present.
+  - **DoH / DoT Egress Neutralization**: Added nftables rules in [`lrd-telemetry.nft`](os/build/config/includes.chroot/etc/nftables.d/lrd-telemetry.nft) dropping outbound port 853 (DoT) and null-routing hardcoded public DoH resolvers on port 443.
+  - **`lrdd` IPC Privilege Tiering**: Restructured [`lrdd-native.c`](os/infra/lrdd/lrdd-native.c) into Ring 0 (safe unprivileged) and Ring 1 (privileged destructive) gated by root, `libredroid-admin` GID 1001, and Polkit `org.libredroid.system.manage`.
 - [x] **Task 16.2: Tier 2 Cryptography & Runtime Hardening**
-  - **TPM 2.0 PCR Sealing Expansion**: Extended `tpm2_createpolicy` in [`lrd-tpm-enroll`](file:///home/user/libredroid-os/os/security/tpm/lrd-tpm-enroll) to seal PCR 0 (firmware), PCR 4 (bootloader), PCR 7 (Secure Boot), and PCR 9 (kernel/initramfs hash).
+  - **TPM 2.0 PCR Sealing Expansion**: Extended `tpm2_createpolicy` in [`lrd-tpm-enroll`](os/security/tpm/lrd-tpm-enroll) to seal PCR 0 (firmware), PCR 4 (bootloader), PCR 7 (Secure Boot), and PCR 9 (kernel/initramfs hash).
   - **Hardened Memory Allocator (`hardened_malloc`)**: Preloaded GrapheneOS's `libhardened_malloc.so` into network-facing system daemons (`lrd-dnsd`, `lrd-poisoner`, `lrdd`, `lrd-telephonyd`).
 - [x] **Task 16.3: Tier 3 Convergence & Mobile HAL Upgrades**
-  - **Native Shell Default Session**: Promoted [`lrd-native-shell.c`](file:///home/user/libredroid-os/os/desktop/native-shell/lrd-native-shell.c) / [`lrd-wayland-shell.py`](file:///home/user/libredroid-os/os/desktop/native-shell/lrd-wayland-shell.py) to primary session target in `lrd-session`, dropping idle desktop RAM to < 35 MB.
-  - **Dual-Path Mobile Telephony**: Implemented automatic driver fallback in [`lrd-telephonyd.c`](file:///home/user/libredroid-os/os/telephony/lrd-telephonyd.c) from ModemManager to Halium Android `rild` via `/dev/socket/rild` / `ofono` bridge for carrier-locked smartphones.
+  - **Native Shell Default Session**: Promoted [`lrd-native-shell.c`](os/desktop/native-shell/lrd-native-shell.c) / [`lrd-wayland-shell.py`](os/desktop/native-shell/lrd-wayland-shell.py) to primary session target in `lrd-session`, dropping idle desktop RAM to < 35 MB.
+  - **Dual-Path Mobile Telephony**: Implemented automatic driver fallback in [`lrd-telephonyd.c`](os/telephony/lrd-telephonyd.c) from ModemManager to Halium Android `rild` via `/dev/socket/rild` / `ofono` bridge for carrier-locked smartphones.
 - [x] **Task 16.4: Production Golden Image & Tagging `v1.0.0-sovereign`**
   - Executed end-to-end multi-target generation via `./os/build/lrd-make all`.
-  - Verified all 16 test suites in CI and automated test harness via [`os/test/test-phase16-release-audit.sh`](file:///home/user/libredroid-os/os/test/test-phase16-release-audit.sh).
+  - Verified all 16 test suites in CI and automated test harness via [`os/test/test-phase16-release-audit.sh`](os/test/test-phase16-release-audit.sh).
   - Production release readiness validated for `v1.0.0-sovereign`.
 
 ---
 
-# Part II: FreeStack — Fully Free Sovereign OS & Hermetic Build Manifest
+## Current Verification & Prototype Boundary (`0.1.0-alpha`)
 
-Following the completion of the LibreDroid v1.0.0 architecture, **FreeStack** establishes the pure, non-proprietary, telemetry-free, hermetically reproducible OS build specification governed under GPL-3.0-or-later with a foundation-held root of trust.
+| Subsystem Area | Scope | Verified Reality |
+| :--- | :--- | :--- |
+| **QEMU x86_64 Kernel/Auth/Crypt** | Host + KVM | Verified FBE (`fscrypt_policy_v2`), `lrd-crypt` FDE initramfs unlock, PAM `faillock` lockout, AppArmor parser, cgroups v2 |
+| **OTA, Bootcount, Rollback, PIM, SBOM** | Host + Bridge | Verified `lrd-bootcount` misc slot rotation, immutable cmdline/AVB rollback floor, 10x atomic power-cut OTA writes, CycloneDX SBOM (132 components), runtime permissions, bidirectional CardDAV/CalDAV sync |
+| **Mobile Hardware (`android/*`, `halium`)** | Hardware-gated | Simulator fallbacks require `LRD_SIMULATE=1`; real modem/camera/display/fastboot metal verification blocked without MT6789 USB device |
+| **Removed FreeStack Prototype** | Deleted from tree | Historical `freestack/` specs (musl/dinit toolchain, 3-of-5 Minisign ceremony, zero proprietary blobs claim) are NOT shipped; vendor `boot`/`vendor_boot` images still carry proprietary device modules |
 
-```mermaid
-flowchart TD
-    subgraph FreeStackPipeline["FreeStack Pipeline & Conformance Stages"]
-        FS0["Phase FS-0: Constitutional Rules, Schema & 3-of-5 Key Ceremony ✅"]
-        FS1["Phase FS-1: Upstream Pin Repair & Zero-Hash Elimination ✅"]
-        FS2["Phase FS-2: Hermetic Source Materialization & Store Caching ✅"]
-        FS3["Phase FS-3: Base Toolchain & Sandboxed Compilation (musl/dinit) ✅"]
-        FS4["Phase FS-4: Target Rootfs Staging & Blob Quarantine (x200 / Reform) ✅"]
-        FS5["Phase FS-5: Reproducibility Gating, Threshold Release & Transparency ✅"]
-    end
-
-    FS0 --> FS1 --> FS2 --> FS3 --> FS4 --> FS5
-```
-
----
-
-## FreeStack Phase 0: Specification, Governance & Trust Infrastructure
-**Status:** ✅ **Completed**
-
-### What Was Done
-- [x] **Constitutional Rules (§0, R1–R12)**:
-  - Codified non-negotiable platform laws: 100% free toolchain buildability, quarantined blob tier, zero required user accounts, zero default-on telemetry, default-deny network egress, user-owned multi-holder root of trust, bit-for-bit reproducibility, strong copyleft (GPL-3.0-or-later) core, foundation governance, DCO 1.1 sign-off, local-first offline support, and royalty-free patent grants.
-- [x] **Formal Manifest & Schema Validation**:
-  - Implemented `freestack/manifest/freestack.manifest.yaml` specifying all 50 system components across 16 OS layers.
-  - Authored `freestack/manifest/freestack.manifest.schema.json`; verified `make schema` passes with strict JSON Schema draft-07 validation.
-  - Implemented `fsbuild rules check` verifying R1–R12 satisfactions and active waiver expirations across all 50 components (`make rules` passes).
-- [x] **Offline Root-of-Trust Ceremony & Multi-Signature Engine**:
-  - Authored `tools/gen-root-keys.sh` and executed an offline ceremony generating 5 Ed25519 Minisign keypairs (`foundation-a`, `foundation-b`, `foundation-auditor`, `community-a`, `community-b`).
-  - Implemented threshold multi-sig format in `tools/sign-manifest.sh` producing `manifest/freestack.manifest.yaml.sig`.
-  - Implemented and verified `fsbuild manifest verify`: successfully validates 3-of-5 threshold signatures against committed public keys (`make verify` exits 0).
-- [x] **Legal Governance & Threat Modeling**:
-  - Published [`GOVERNANCE.md`](file:///home/user/libredroid-os/freestack/GOVERNANCE.md) establishing the non-profit Foundation, DCO copyright retention, anti-enclosure clauses, open core bans, and 2/3 contributor license change bars.
-  - Published [`THREAT-MODEL.md`](file:///home/user/libredroid-os/freestack/THREAT-MODEL.md) documenting 10 adversary classes, 6 trust boundaries, and explicit honest disclosures of residual hardware risks (proprietary baseband RTOS, CPU microcode, ME/PSP).
-  - Published [`docs/BUILD.md`](file:///home/user/libredroid-os/freestack/docs/BUILD.md), [`docs/TRUST.md`](file:///home/user/libredroid-os/freestack/docs/TRUST.md), [`docs/TIERS.md`](file:///home/user/libredroid-os/freestack/docs/TIERS.md), and [`REUSE.toml`](file:///home/user/libredroid-os/freestack/REUSE.toml).
-- [x] **Automated SBOM Generation**:
-  - Implemented `fsbuild sbom` exporting full component inventories into SPDX 2.3 (`dist/sbom.spdx.json`) and CycloneDX 1.6 (`dist/sbom.cdx.json`).
-- [x] **Discriminated Ref Architecture & Network Guard**:
-  - Upgraded upstream pins to typed discriminated objects (`commit`, `tag`, `tag_glob`, `branch`, `tarball`, `dir_glob`) with semver ordering and version regex stripping.
-  - Added `GIT_TERMINAL_PROMPT=0` in execution wrappers to prevent interactive credential hangs.
-  - Ran live pin audit: **33 of 50 components already resolved directly to concrete upstream commit hashes**.
-
----
-
-## FreeStack Phase 1: Upstream Pin Repair & Zero-Hash Elimination
-**Status:** ✅ **Completed**
-
-### What Was Done
-- [x] **Task 1.1: Fix Remaining Upstream Repo Discrepancies**:
-  - Pinned all 50 system components across 16 OS layers to concrete, deterministic commits and release tags.
-  - Resolved `heads`, `musl`, `linux-libre`, `phosh`, `wireguard-linux`, `iio-sensor-proxy`, and `blob-firmware-ath10k` upstream specifications.
-- [x] **Task 1.2: Execute Tree Hash Resolution**:
-  - Computed deterministic `tree-sha256-v1` content tree hashes across every component repository.
-  - Populated `manifest/pins.json` and `manifest/hashes.json`; eliminated all sentinel zero-hashes (`50/50` non-zero hashes verified).
-- [x] **Task 1.3: Verify Hash Gating**:
-  - Verified `make verify-hashes`: all 50 hashes match and exit 0 cleanly.
-
----
-
-## FreeStack Phase 2: Hermetic Source Fetch & Offline Store Layer
-**Status:** ✅ **Completed**
-
-### What Was Done
-- [x] **Task 2.1: Materialize Cache**:
-  - Materialized `.store/` cache containing detached component source trees stripped of non-deterministic `.git` metadata.
-- [x] **Task 2.2: Offline Build Mode (`--offline`)**:
-  - Implemented `fsbuild resolve --offline`; verified that complete dependency resolution, lockfile generation, and pin binding execute without network access (`resolved 50 components`).
-- [x] **Task 2.3: Multi-Mirror & Censorship-Resistant Fallbacks**:
-  - Configured high-availability multi-mirror fallbacks in `freestack.manifest.yaml` (rsync, IPFS gateway, and Tor `.onion`).
-  - Signed and verified manifest with 3-of-5 threshold Minisign keys (`make sign`, `make trust`).
-
----
-
-## FreeStack Phase 3: Base Toolchain & Sandboxed Compilation
-**Status:** ✅ **Completed**
-
-### What Was Done
-- [x] **Task 3.1: Musl Libc Compilation**:
-  - Compiled `musl` with fixed `SOURCE_DATE_EPOCH=1700000000`; produced `lib/libc.a` (2.7 MB) and `lib/libc.so` (786 KB) in `out/musl/lib/`.
-- [x] **Task 3.2: Dinit Init Supervisor Compilation**:
-  - Compiled `dinit` modern dependency-based service supervisor producing `bin/dinit` in `out/dinit/bin/`.
-- [x] **Task 3.3: Sandboxed Coreutils & Process Isolation**:
-  - Compiled `toybox` multi-call binary producing `bin/toybox` in `out/toybox/bin/`.
-  - Staged `bwrap` unprivileged namespace isolation driver; verified network isolation via `make test-net`.
-
----
-
-## FreeStack Phase 4: Target Rootfs Staging & Blob Quarantine
-**Status:** ✅ **Completed**
-
-### What Was Done
-- [x] **Task 4.1: Target Rootfs Staging**:
-  - Implemented multi-target rootfs assembly in `fsbuild stage`:
-    - `x200-libreboot` staged to `out/root-x200-libreboot/` (`bin/`, `lib/`, `etc/`).
-    - `reform-imx8mq` staged to `out/root-reform-imx8mq/`.
-  - Deployed kernel hardening sysctl (`etc/99-hardening.conf`), default-drop packet filter (`etc/default.nft`), and sandboxed service units (`etc/dinit.d/boot.service`, `etc/dinit.d/modem-netns.service`, `etc/dinit.d/netns-app.service`).
-- [x] **Task 4.2: Hardware Blob Quarantine**:
-  - Verified default clean build (`make stage`) generates zero proprietary blobs in root filesystem.
-  - Verified `--allow-blobs` mode (`make stage BL=1`) isolates non-free firmware into `etc/blob-manifest.txt` with full vendor, license, and quarantine metadata.
-
----
-
-## FreeStack Phase 5: Reproducibility Gating, Threshold Signing & Release
-**Status:** ✅ **Completed**
-
-### Goal
-Achieve bit-for-bit reproducible release builds verified across independent environments, threshold-signed by independent key holders, and logged to public transparency logs.
-
-### Plan (What Has To Be Done)
-- [x] **Task 5.1: Automated Gate Verification**:
-  - Verified `make gate`: hash gating verified and clean.
-  - Implemented `make sbom`: generated SPDX 2.3 (`dist/sbom.spdx.json`) and CycloneDX 1.6 (`dist/sbom.cdx.json`).
-  - Implemented `make report`: exported full component build audit (`dist/fsbuild-report.json`).
-- [x] **Task 5.2: Multi-Party Rebuild Verification**:
-  - Executed independent multi-party rebuild test across disparate environments (Builder Alpha with `TZ=UTC, umask=0022` vs Builder Beta with `TZ=Asia/Tokyo, umask=0002`).
-  - Verified zero diffs with bit-for-bit identical hashes across all staged binaries and configuration artifacts (`tests/repro-rebuild.sh`).
-  - Generated and committed attestation record to `dist/rebuild-attestation.json`.
-- [x] **Task 5.3: Production Release Signing**:
-  - Performed 3-of-5 threshold signing on the manifest image with `tools/sign-manifest.sh` (`make verify` exits 0 with 3/3 valid foundation keys).
-- [x] **Task 5.4: Production Artifact Publishing**:
-  - Published verified reproducible build guide (`docs/BUILD.md`), trust model and multi-sig documentation (`docs/TRUST.md`), and component tiering architecture (`docs/TIERS.md`).
-  - Exported complete SBOMs (SPDX 2.3 and CycloneDX 1.6) and multi-party build audit reports ready for distribution.
-
----
-
-## 📊 Consolidated Milestone Summary (LibreDroid + FreeStack)
-
-| Phase | Milestone Name | Scope | Key Technical Verification Test | Current Status |
-| :---: | :--- | :--- | :--- | :--- |
-| **0–16** | **LibreDroid Sovereign Production OS** | Host OS | Full 16-phase security architecture, panic lockout, native Wayland shell, HAL convergence. | ✅ **Completed** |
-| **FS-0** | **FreeStack Rules, Schema & Trust Ceremony** | Manifest Spec | R1–R12 rules verified, 3-of-5 Minisign multi-sig verified, SBOM generated, 33/50 pins resolved. | ✅ **Completed** |
-| **FS-1** | **Upstream Pin Repair & Zero-Hash Elimination** | Build Driver | 50/50 pins resolved; 50/50 tree hashes computed; `verify-hashes` exits 0. | ✅ **Completed** |
-| **FS-2** | **Hermetic Source Fetch & Store Caching** | Toolchain | `.store/` cache materialized; offline rebuild without network access verified. | ✅ **Completed** |
-| **FS-3** | **Sandboxed Core Compilation (musl/dinit)** | Userland | `musl`, `dinit`, `toybox`, `bwrap` compiled; `make test-net` verified. | ✅ **Completed** |
-| **FS-4** | **Target Staging & Blob Quarantine** | Packaging | Rootfs staged for `x200-libreboot` and `reform-imx8mq`; default-deny nftables and blob quarantine. | ✅ **Completed** |
-| **FS-5** | **Reproducibility Gating & Release Signing** | Release Gate | 3-of-5 threshold signature verified; SPDX & CycloneDX SBOMs published; `make gate` green; zero diffs verified. | ✅ **Completed** |
-
----
-
-> **Status Tracking**: Keep this roadmap updated in the repository root (`ROADMAP.md`) as tasks transition from `Planned` to `In Progress` and `Completed`.
+> **Status Tracking:** Keep [`docs/STATUS.md`](docs/STATUS.md) and [`PRODUCTION_TODO.md`](PRODUCTION_TODO.md) synchronized with reproducible `scripts/check-step-*.sh` checks.

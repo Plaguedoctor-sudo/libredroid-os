@@ -6,6 +6,6 @@ Replaces Android's synchronous `Binder` IPC driver. The Sovereign Application Pl
 
 ## Subdirectories
 
-- [`schemas/`](file:///home/user/libredroid-os/application/ipc/schemas): 12 authoritative Cap'n Proto interface schemas.
-- [`transport/`](file:///home/user/libredroid-os/application/ipc/transport): Shared memory allocator and lock-free ring buffer implementation in Rust.
-- [`router/`](file:///home/user/libredroid-os/application/ipc/router): High-throughput system message bus router daemon.
+- [`schemas/`](file:///home/alpha/fkgugal/application/ipc/schemas): 12 authoritative Cap'n Proto interface schemas.
+- [`transport/`](file:///home/alpha/fkgugal/application/ipc/transport): Shared memory allocator and lock-free ring buffer implementation in Rust.
+- [`router/`](file:///home/alpha/fkgugal/application/ipc/router): High-throughput system message bus router daemon.

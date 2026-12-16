@@ -50,6 +50,11 @@ class DmVerityManager:
         ]
         if salt_hex:
             cmd.extend(["--salt", salt_hex])
+            # veritysetup writes a random UUID into the hash image header;
+            # derive it from the pinned salt so the file is bit-for-bit stable.
+            digest = hashlib.sha256(salt_hex.encode()).hexdigest()
+            stable_uuid = f"{digest[0:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:32]}"
+            cmd.extend(["--uuid", stable_uuid])
 
         rc, stdout, stderr = run_cmd(cmd)
         if rc == 0:
@@ -195,6 +200,7 @@ def main():
     parser.add_argument("--image", help="Path to data image")
     parser.add_argument("--hash-image", help="Path to hash image")
     parser.add_argument("--root-hash", help="Root hash string")
+    parser.add_argument("--salt", help="Fixed dm-verity salt (hex) for reproducible builds")
     parser.add_argument("--pin", help="PIN for LUKS argon2id benchmark")
     parser.add_argument("--slot-file", default=str(DEFAULT_SLOT_FILE), help="Path to slot state file")
     args = parser.parse_args()
@@ -246,7 +252,7 @@ def main():
         return 0
 
     if args.action == "verity-format":
-        res = DmVerityManager.format_verity(Path(args.image), Path(args.hash_image))
+        res = DmVerityManager.format_verity(Path(args.image), Path(args.hash_image), args.salt)
         print(json.dumps(res, indent=2))
     elif args.action == "verity-verify":
         ok = DmVerityManager.verify_verity(Path(args.image), Path(args.hash_image), args.root_hash)

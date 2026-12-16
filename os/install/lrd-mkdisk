@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+# lrd-mkdisk — Rootless GPT UEFI + BIOS bare-metal disk image builder for LibreDroid OS
+# Builds a self-contained, raw flashable disk image (.img) with GPT, FAT32 ESP,
+# dedicated ext4 /boot, rootfs, /store, /overlay, optional /recovery, and /data
+# without requiring mount privileges or unshare.
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER=""
+for cand in "${SCRIPT_DIR}/lrd-target-config.sh" "/usr/lib/lrd/lrd-target-config.sh" "${SCRIPT_DIR}/../lib/lrd/lrd-target-config.sh"; do
+  if [ -r "$cand" ]; then
+    HELPER="$cand"
+    break
+  fi
+done
+[ -n "$HELPER" ] || { echo "xx missing lrd-target-config.sh helper" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$HELPER"
+
+say(){ printf '\033[1;36m::\033[0m %s\n' "$*"; }
+warn(){ printf '\033[1;33m!!\033[0m %s\n' "$*"; }
+die(){ printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") --source <dir|squashfs> --kernel <vmlinuz> --initrd <initrd> --out <disk.img> [options]
+
+Options:
+  --source <path>      Rootfs directory or .squashfs image (required)
+  --kernel <path>      Linux kernel bzImage/Image binary (required)
+  --initrd <path>      Initramfs archive (required)
+  --out <path>         Output raw GPT disk image path (required)
+  --layout <single|ab> Partition layout (default: single)
+  --recovery <0|1>     Include LRD-RECOVERY partition (default: 1)
+  --hostname <name>    Target hostname (default: libredroid)
+  --username <user>    Target primary user (default: lrd)
+  --password <pass>    User password (min 6 chars; generated if omitted)
+  --version <ver>      OS version label (default: 1.0.0)
+  --efi-mb <N>         ESP size in MiB (default: 128)
+  --boot-mb <N>        /boot ext4 size in MiB (default: 192)
+  --root-mb <N>        Root partition size in MiB (auto-sized >= 64 if omitted)
+  --store-mb <N>       /store size in MiB (default: 64)
+  --overlay-mb <N>     /overlay size in MiB (default: 64)
+  --rec-mb <N>         /recovery size in MiB (default: 64)
+  --data-mb <N>        /data size in MiB (default: 128)
+  --help, -h           Show this help
+EOF
+}
+
+SOURCE=""
+KERNEL=""
+INITRD=""
+OUT_IMG=""
+LAYOUT="single"
+RECOVERY=1
+HOST="libredroid"
+USERNAME="lrd"
+PASS=""
+VERSION="1.0.0"
+EFI_MB=128
+BOOT_MB=192
+ROOT_MB=""
+STORE_MB=64
+OVER_MB=64
+REC_MB=64
+DATA_MB=128
+GRUB_TIMEOUT=5
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --source) SOURCE="${2:?}"; shift 2 ;;
+    --kernel) KERNEL="${2:?}"; shift 2 ;;
+    --initrd) INITRD="${2:?}"; shift 2 ;;
+    --out) OUT_IMG="${2:?}"; shift 2 ;;
+    --layout) LAYOUT="${2:?}"; shift 2 ;;
+    --recovery) RECOVERY="${2:?}"; shift 2 ;;
+    --hostname) HOST="${2:?}"; shift 2 ;;
+    --username) USERNAME="${2:?}"; shift 2 ;;
+    --password) PASS="${2:?}"; shift 2 ;;
+    --version) VERSION="${2:?}"; shift 2 ;;
+    --efi-mb) EFI_MB="${2:?}"; shift 2 ;;
+    --boot-mb) BOOT_MB="${2:?}"; shift 2 ;;
+    --root-mb) ROOT_MB="${2:?}"; shift 2 ;;
+    --store-mb) STORE_MB="${2:?}"; shift 2 ;;
+    --overlay-mb) OVER_MB="${2:?}"; shift 2 ;;
+    --rec-mb) REC_MB="${2:?}"; shift 2 ;;
+    --data-mb) DATA_MB="${2:?}"; shift 2 ;;
+    --grub-timeout) GRUB_TIMEOUT="${2:?}"; shift 2 ;;
+    --help|-h) usage; exit 0 ;;
+    *) die "Unknown option: $1 (see --help)" ;;
+  esac
+done
+
+[ -n "$SOURCE" ] && { [ -d "$SOURCE" ] || [ -f "$SOURCE" ]; } || die "valid --source <dir|squashfs> is required"
+[ -n "$KERNEL" ] && [ -r "$KERNEL" ] && [ -s "$KERNEL" ] || die "valid --kernel <vmlinuz> is required"
+[ -n "$INITRD" ] && [ -r "$INITRD" ] && [ -s "$INITRD" ] || die "valid --initrd <initrd> is required"
+[ -n "$OUT_IMG" ] || die "--out <disk.img> is required"
+
+case "$LAYOUT" in
+  single|ab) ;;
+  *) die "invalid --layout '$LAYOUT': must be single or ab" ;;
+esac
+[[ "$RECOVERY" =~ ^[01]$ ]] || die "invalid --recovery '$RECOVERY': must be 0 or 1"
+lrd_validate_hostname "$HOST" || die "invalid hostname '$HOST'"
+lrd_validate_username "$USERNAME" || die "invalid username '$USERNAME'"
+
+if [ -n "$PASS" ]; then
+  lrd_validate_password "$PASS" || die "invalid --password"
+else
+  PASS="$(openssl rand -base64 15 | tr -d '/+=' | head -c 16)"
+fi
+
+for cmd in sgdisk mke2fs mkfs.vfat mmd mcopy grub-mkimage python3 blkid; do
+  command -v "$cmd" >/dev/null 2>&1 || die "required tool missing: $cmd"
+done
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+ROOT_STAGE="${WORK}/root-stage"
+BOOT_STAGE="${WORK}/boot-stage"
+EFI_STAGE="${WORK}/efi-stage"
+STORE_STAGE="${WORK}/store-stage"
+OVER_STAGE="${WORK}/over-stage"
+REC_STAGE="${WORK}/rec-stage"
+DATA_STAGE="${WORK}/data-stage"
+mkdir -p "$ROOT_STAGE" "$BOOT_STAGE" "$EFI_STAGE" "$STORE_STAGE" "$OVER_STAGE" "$REC_STAGE" "$DATA_STAGE"
+
+say "[1/6] Staging root filesystem..."
+if [ -f "$SOURCE" ]; then
+  command -v unsquashfs >/dev/null 2>&1 || die "unsquashfs required for $SOURCE"
+  unsquashfs -f -d "$ROOT_STAGE" "$SOURCE" >/dev/null
+else
+  cp -a "${SOURCE}/." "$ROOT_STAGE/"
+fi
+[ -e "${ROOT_STAGE}/bin/sh" ] || [ -e "${ROOT_STAGE}/usr/bin/sh" ] || die "source rootfs has no /bin/sh"
+mkdir -p "${ROOT_STAGE}"/{boot/efi,store,overlay,data,dev,proc,sys,run,mnt,tmp}
+
+# Auto-size root partition if caller didn't override
+ROOT_USED_MB=$(( $(du -sm "$ROOT_STAGE" | awk '{print $1}') ))
+if [ -z "$ROOT_MB" ]; then
+  ROOT_MB=$(( ROOT_USED_MB + ROOT_USED_MB / 3 + 64 ))
+  [ "$ROOT_MB" -lt 64 ] && ROOT_MB=64
+fi
+[ "$ROOT_MB" -ge $(( ROOT_USED_MB + 16 )) ] || die "--root-mb ${ROOT_MB} too small for ${ROOT_USED_MB}M rootfs"
+
+# Deterministic/unique UUIDs for partitions written directly into fstab & GRUB config
+gen_uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
+gen_fat_volid() { openssl rand -hex 4 | tr 'a-f' 'A-F'; }
+ROOTUUID="$(gen_uuid)"
+BOOTUUID="$(gen_uuid)"
+EFI_VOLID="$(gen_fat_volid)"
+EFI_UUID_STR="${EFI_VOLID:0:4}-${EFI_VOLID:4:4}"
+STOREUUID="$(gen_uuid)"
+OVERUUID="$(gen_uuid)"
+DATAUUID="$(gen_uuid)"
+
+# Calculate total disk size (MiB) with alignment & GPT tail slack
+TOTAL_MB=$(( 4 + 2 + EFI_MB + BOOT_MB + ROOT_MB + STORE_MB + OVER_MB + DATA_MB + 8 ))
+[ "$LAYOUT" = "ab" ] && TOTAL_MB=$(( TOTAL_MB + ROOT_MB ))
+[ "$RECOVERY" = 1 ] && TOTAL_MB=$(( TOTAL_MB + REC_MB ))
+
+mkdir -p "$(dirname "$OUT_IMG")"
+rm -f "$OUT_IMG"
+truncate -s "${TOTAL_MB}M" "$OUT_IMG"
+
+say "[2/6] Writing GPT partition table (${TOTAL_MB} MiB, layout=${LAYOUT})..."
+sgdisk -Z "$OUT_IMG" >/dev/null 2>&1 || true
+sgdisk -n "9:2048:+2M"        -t 9:ef02 -c 9:BIOS-BOOT "$OUT_IMG" >/dev/null
+sgdisk -n "1:0:+${EFI_MB}M"   -t 1:ef00 -c 1:LRD-EFI   "$OUT_IMG" >/dev/null
+sgdisk -n "2:0:+${BOOT_MB}M"  -t 2:8300 -c 2:LRD-BOOT  "$OUT_IMG" >/dev/null
+if [ "$LAYOUT" = "ab" ]; then
+  sgdisk -n "3:0:+${ROOT_MB}M"  -t 3:8300 -c 3:LRD-ROOT-A  "$OUT_IMG" >/dev/null
+  sgdisk -n "4:0:+${ROOT_MB}M"  -t 4:8300 -c 4:LRD-ROOT-B  "$OUT_IMG" >/dev/null
+  sgdisk -n "5:0:+${STORE_MB}M" -t 5:8300 -c 5:LRD-STORE   "$OUT_IMG" >/dev/null
+  sgdisk -n "6:0:+${OVER_MB}M"  -t 6:8300 -c 6:LRD-OVERLAY "$OUT_IMG" >/dev/null
+  if [ "$RECOVERY" = 1 ]; then
+    sgdisk -n "7:0:+${REC_MB}M" -t 7:8300 -c 7:LRD-RECOVERY "$OUT_IMG" >/dev/null
+    sgdisk -n "8:0:+${DATA_MB}M" -t 8:8300 -c 8:LRD-DATA    "$OUT_IMG" >/dev/null
+  else
+    sgdisk -n "7:0:+${DATA_MB}M" -t 7:8300 -c 7:LRD-DATA    "$OUT_IMG" >/dev/null
+  fi
+else
+  sgdisk -n "3:0:+${ROOT_MB}M"  -t 3:8300 -c 3:LRD-ROOT    "$OUT_IMG" >/dev/null
+  sgdisk -n "4:0:+${STORE_MB}M" -t 4:8300 -c 4:LRD-STORE   "$OUT_IMG" >/dev/null
+  sgdisk -n "5:0:+${OVER_MB}M"  -t 5:8300 -c 5:LRD-OVERLAY "$OUT_IMG" >/dev/null
+  if [ "$RECOVERY" = 1 ]; then
+    sgdisk -n "6:0:+${REC_MB}M" -t 6:8300 -c 6:LRD-RECOVERY "$OUT_IMG" >/dev/null
+    sgdisk -n "7:0:+${DATA_MB}M" -t 7:8300 -c 7:LRD-DATA    "$OUT_IMG" >/dev/null
+  else
+    sgdisk -n "6:0:+${DATA_MB}M" -t 6:8300 -c 6:LRD-DATA    "$OUT_IMG" >/dev/null
+  fi
+fi
+
+part_geom() {
+  local pnum="$1" info first sectors
+  info="$(sgdisk -i "$pnum" "$OUT_IMG")"
+  first="$(echo "$info" | awk -F': ' '/^First sector:/{print $2}' | awk '{print $1}')"
+  sectors="$(echo "$info" | awk -F': ' '/^Partition size:/{print $2}' | awk '{print $1}')"
+  echo "${first}:${sectors}"
+}
+
+say "[3/6] Configuring bare-metal identity, fstab, hardware & bootloader configs..."
+lrd_write_identity "$ROOT_STAGE" "$HOST" "$LAYOUT" "0" "$RECOVERY"
+lrd_write_fstab "$ROOT_STAGE" "$ROOTUUID" "$BOOTUUID" "$EFI_UUID_STR" "$STOREUUID" "$OVERUUID" "$DATAUUID" "0"
+lrd_write_baremetal_hw_config "$ROOT_STAGE"
+lrd_finalize_installed_system_users "$ROOT_STAGE" "$USERNAME"
+
+# Ensure user exists in target passwd/group/shadow without requiring chroot
+if [ -f "${ROOT_STAGE}/etc/passwd" ] && ! grep -q "^${USERNAME}:" "${ROOT_STAGE}/etc/passwd"; then
+  next_uid="$(awk -F: '$3>=1000 && $3<65534 {if ($3>=m) m=$3+1} END {print (m ? m : 1000)}' "${ROOT_STAGE}/etc/passwd")"
+  pw_hash="$(printf '%s\n' "$PASS" | openssl passwd -6 -stdin)"
+  echo "${USERNAME}:x:${next_uid}:${next_uid}:LibreDroid User:/home/${USERNAME}:/bin/bash" >> "${ROOT_STAGE}/etc/passwd"
+  if [ -f "${ROOT_STAGE}/etc/group" ]; then
+    if ! grep -q "^${USERNAME}:" "${ROOT_STAGE}/etc/group"; then
+      echo "${USERNAME}:x:${next_uid}:" >> "${ROOT_STAGE}/etc/group"
+    fi
+    for grp in sudo video render audio netdev input tty systemd-journal adm plugdev; do
+      sed -i "s/^${grp}:x:\([0-9]*\):$/${grp}:x:\1:${USERNAME}/; s/^${grp}:x:\([0-9]*\):\(.*\)$/${grp}:x:\1:\2,${USERNAME}/" "${ROOT_STAGE}/etc/group" 2>/dev/null || true
+    done
+  fi
+  mkdir -p "${ROOT_STAGE}/home/${USERNAME}/.lrd"
+  [ "$(id -u)" -eq 0 ] && chown -R "${next_uid}:${next_uid}" "${ROOT_STAGE}/home/${USERNAME}"
+  if [ -f "${ROOT_STAGE}/etc/shadow" ]; then
+    echo "${USERNAME}:${pw_hash}:19700:0:99999:7:::" >> "${ROOT_STAGE}/etc/shadow"
+  fi
+  if [ -f "${ROOT_STAGE}/etc/systemd/system/lrd-shell.service" ]; then
+    sed -i "s|XDG_RUNTIME_DIR=/run/user/[0-9]*|XDG_RUNTIME_DIR=/run/user/${next_uid}|" "${ROOT_STAGE}/etc/systemd/system/lrd-shell.service"
+  fi
+fi
+
+ROOTARG="root=UUID=${ROOTUUID} rw"
+lrd_write_boot_configs "$ROOT_STAGE" "$VERSION" "$BOOTUUID" "$ROOTARG" "$ROOTUUID" "$EFI_STAGE" "$BOOT_STAGE" "$GRUB_TIMEOUT"
+cp -fL "$KERNEL" "${BOOT_STAGE}/vmlinuz"
+cp -fL "$INITRD" "${BOOT_STAGE}/initramfs.img"
+cp -fL "$KERNEL" "${EFI_STAGE}/vmlinuz"
+cp -fL "$INITRD" "${EFI_STAGE}/initramfs.img"
+
+say "[4/6] Building standalone UEFI + BIOS GRUB bootloaders..."
+EARLY_CFG="${WORK}/early-grub.cfg"
+cat > "$EARLY_CFG" <<EOF
+insmod part_gpt
+insmod ext2
+insmod fat
+insmod search
+insmod search_fs_uuid
+search --no-floppy --fs-uuid --set=root ${BOOTUUID}
+set prefix=(\$root)/grub
+configfile (\$root)/grub/grub.cfg
+EOF
+
+if [ -d /usr/lib/grub/x86_64-efi ]; then
+  grub-mkimage -O x86_64-efi -d /usr/lib/grub/x86_64-efi -c "$EARLY_CFG" \
+    -p '/grub' -o "${EFI_STAGE}/EFI/BOOT/BOOTX64.EFI" \
+    part_gpt part_msdos fat ext2 normal boot linux configfile search search_fs_uuid \
+    search_label efi_gop efi_uga all_video serial terminal echo test true \
+    mmap relocator gzio ls cat
+else
+  die "GRUB EFI modules not found at /usr/lib/grub/x86_64-efi"
+fi
+
+mkdir -p "${BOOT_STAGE}/grub/x86_64-efi"
+cp -r /usr/lib/grub/x86_64-efi/*.mod "${BOOT_STAGE}/grub/x86_64-efi/" 2>/dev/null || true
+
+if [ -d /usr/lib/grub/i386-pc ]; then
+  mkdir -p "${BOOT_STAGE}/grub/i386-pc"
+  cp -f /usr/lib/grub/i386-pc/boot.img "${BOOT_STAGE}/grub/i386-pc/"
+  grub-mkimage -O i386-pc -d /usr/lib/grub/i386-pc -c "$EARLY_CFG" \
+    -p '(hd0,gpt2)/grub' -o "${BOOT_STAGE}/grub/i386-pc/core.img" \
+    biosdisk part_gpt fat ext2 normal boot linux configfile search search_fs_uuid \
+    serial terminal echo test true all_video ls cat
+fi
+
+say "[5/6] Formatting and writing partition filesystems..."
+write_part_img() {
+  local pnum="$1" img_file="$2" geom first sectors
+  geom="$(part_geom "$pnum")"
+  first="${geom%%:*}"
+  sectors="${geom##*:}"
+  dd if="$img_file" of="$OUT_IMG" bs=512 seek="$first" count="$sectors" conv=notrunc status=none
+}
+
+# Build FAT32 ESP image and populate via mtools
+EFI_GEOM="$(part_geom 1)"
+EFI_SECTORS="${EFI_GEOM##*:}"
+EFI_IMG="${WORK}/efi.img"
+truncate -s "$(( EFI_SECTORS * 512 ))" "$EFI_IMG"
+mkfs.vfat -F32 -n LRD-EFI -i "$EFI_VOLID" "$EFI_IMG" >/dev/null
+mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT ::/EFI/systemd ::/loader ::/loader/entries
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/EFI/BOOT/BOOTX64.EFI" "::/EFI/BOOT/BOOTX64.EFI"
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/EFI/BOOT/grub.cfg" "::/EFI/BOOT/grub.cfg"
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/loader/loader.conf" "::/loader/loader.conf"
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/loader/entries/libredroid.conf" "::/loader/entries/libredroid.conf"
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/vmlinuz" "::/vmlinuz"
+mcopy -i "$EFI_IMG" "${EFI_STAGE}/initramfs.img" "::/initramfs.img"
+write_part_img 1 "$EFI_IMG"
+
+make_ext4_part() {
+  local pnum="$1" label="$2" uuid="$3" src="$4" geom sectors img_file
+  geom="$(part_geom "$pnum")"
+  sectors="${geom##*:}"
+  img_file="${WORK}/part_${pnum}.ext4"
+  mke2fs -q -t ext4 -F -b 4096 -U "$uuid" -L "$label" -d "$src" "$img_file" "$(( sectors / 8 ))"
+  write_part_img "$pnum" "$img_file"
+}
+
+make_ext4_part 2 "LRD-BOOT" "$BOOTUUID" "$BOOT_STAGE"
+if [ "$LAYOUT" = "ab" ]; then
+  make_ext4_part 3 "LRD-ROOT-A" "$ROOTUUID" "$ROOT_STAGE"
+  make_ext4_part 4 "LRD-ROOT-B" "$(gen_uuid)" "$ROOT_STAGE"
+  make_ext4_part 5 "LRD-STORE" "$STOREUUID" "$STORE_STAGE"
+  make_ext4_part 6 "LRD-OVERLAY" "$OVERUUID" "$OVER_STAGE"
+  if [ "$RECOVERY" = 1 ]; then
+    if [ -d "${ROOT_STAGE}/usr/share/lrd/recovery" ]; then
+      cp -a "${ROOT_STAGE}/usr/share/lrd/recovery/." "$REC_STAGE/"
+    fi
+    make_ext4_part 7 "LRD-RECOVERY" "$(gen_uuid)" "$REC_STAGE"
+    make_ext4_part 8 "LRD-DATA" "$DATAUUID" "$DATA_STAGE"
+  else
+    make_ext4_part 7 "LRD-DATA" "$DATAUUID" "$DATA_STAGE"
+  fi
+else
+  make_ext4_part 3 "LRD-ROOT" "$ROOTUUID" "$ROOT_STAGE"
+  make_ext4_part 4 "LRD-STORE" "$STOREUUID" "$STORE_STAGE"
+  make_ext4_part 5 "LRD-OVERLAY" "$OVERUUID" "$OVER_STAGE"
+  if [ "$RECOVERY" = 1 ]; then
+    if [ -d "${ROOT_STAGE}/usr/share/lrd/recovery" ]; then
+      cp -a "${ROOT_STAGE}/usr/share/lrd/recovery/." "$REC_STAGE/"
+    fi
+    make_ext4_part 6 "LRD-RECOVERY" "$(gen_uuid)" "$REC_STAGE"
+    make_ext4_part 7 "LRD-DATA" "$DATAUUID" "$DATA_STAGE"
+  else
+    make_ext4_part 6 "LRD-DATA" "$DATAUUID" "$DATA_STAGE"
+  fi
+fi
+
+say "[6/6] Verifying GPT table integrity..."
+sgdisk -v "$OUT_IMG" >/dev/null || die "GPT verification failed on $OUT_IMG"
+
+cat <<EOF
+
+======================================================================
+  BARE-METAL DISK IMAGE READY: $OUT_IMG
+======================================================================
+  Layout:     $LAYOUT ($(du -h "$OUT_IMG" | cut -f1))
+  Boot:       UEFI GRUB (/EFI/BOOT/BOOTX64.EFI) + /boot ext4 (${BOOTUUID})
+  Root UUID:  ${ROOTUUID}
+  Flash cmd:  sudo dd if=${OUT_IMG} of=/dev/sdX bs=4M status=progress conv=fsync
+EOF

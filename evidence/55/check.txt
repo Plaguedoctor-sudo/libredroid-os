@@ -1,0 +1,7 @@
+# Step 55 check — AppArmor MAC unit enabled at boot
+UTC: 2026-12-14T18:26:46Z
+--- Check 1: lrd-apparmor.service unit & ordering ---
+--- Check 2: systemd wants symlinks in chroot & rootfs builder ---
+--- Check 3: verify built rootfs contains lrd-apparmor.service & profiles ---
+
+PASS: lrd-apparmor.service is enabled before daemons in rootfs and chroot config.

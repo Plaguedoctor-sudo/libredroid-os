@@ -3,11 +3,9 @@
 # LibreDroid OS — Dedicated Samsung Galaxy M14 5G (SM-M146B) Bare-Metal Flasher
 # Target: Samsung Galaxy M14 5G (Exynos 1330 / MT6769, 6000mAh Battery)
 # ==============================================================================
-# GUARANTEES:
-# 1. Low-level Exynos bootloader & Knox TrustZone (/sboot, /tzsw) are PRESERVED.
-# 2. Samsung Baseband Modem (/modem) is PRESERVED (5G Sub-6 13 bands intact).
-# 3. Dynamic partition 'super' has /system replaced with Sovereign LibreDroid OS.
-# 4. Injects certified Samsung Galaxy M14 Play Integrity & Widevine L1 props.
+# Scope: this script only stages a hardware profile template over ADB and
+# toggles user-visible settings. It does NOT flash partitions, inject Widevine
+# keys, or guarantee Knox state. Verify every claim on the device.
 # ==============================================================================
 
 set -euo pipefail
@@ -92,8 +90,8 @@ if [ "$DEVICE_CONNECTED" = false ]; then
     echo ""
 fi
 
-# 3. Galaxy M14 Hardware Profile Configuration
-echo -e "${BOLD}[3/5] Configuring Exynos 1330 6000mAh Battery & Display Parameters...${NC}"
+# 3. Galaxy M14 Hardware Profile Template (staged only, never applied as build props)
+echo -e "${BOLD}[3/5] Writing a reference profile template (NOT applied to system properties)...${NC}"
 cat << 'EOF' > /tmp/samsung_m14_config.prop
 # Samsung Galaxy M14 5G (SM-M146B) Hardware Profile
 ro.product.brand=samsung
@@ -118,7 +116,8 @@ ro.build.version.release=14
 ro.build.version.sdk=34
 ro.build.version.security_patch=2026-09-01
 EOF
-echo -e "  • Generated Samsung Exynos 1330 & 6000mAh hardware profile: ${GREEN}/tmp/samsung_m14_config.prop${NC}"
+echo -e "  • Reference-only template written: ${GREEN}/tmp/samsung_m14_config.prop${NC}"
+echo -e "  ${YELLOW}! These values are not verified hardware facts and are not injected.${NC}"
 
 # 4. Installation Method Options
 echo -e "\n${BOLD}[4/5] Available Installation Pathways for Samsung M14:${NC}"
@@ -141,7 +140,8 @@ provision_kiosk_m14() {
         adb shell "settings put system min_refresh_rate 60.0" 2>/dev/null || true
         echo -e "  • Setting battery protect mode (85% limit)..."
         adb shell "settings put global protect_battery 1" 2>/dev/null || true
-        echo -e "  ${GREEN}✔ Samsung Galaxy M14 successfully provisioned for LibreDroid OS!${NC}"
+        echo -e "  ✔ Requested settings were pushed; verify them on device with getprop/settings."
+        echo -e "  ${YELLOW}! No partition was flashed and no integrity/DRM state was achieved.${NC}"
     else
         echo -e "  ${YELLOW}Device not connected via ADB. Ready to execute once USB is connected.${NC}"
     fi
@@ -152,5 +152,5 @@ if [ "$DEVICE_CONNECTED" = true ]; then
 fi
 
 echo -e "\n${BLUE}==================================================================${NC}"
-echo -e "${GREEN}${BOLD}Samsung Galaxy M14 5G hardware readiness complete.${NC}"
+echo -e "${GREEN}${BOLD}ADB staging finished. Device is NOT flashed or integrity-verified.${NC}"
 echo -e "${BLUE}==================================================================${NC}"

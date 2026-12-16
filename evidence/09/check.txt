@@ -1,0 +1,14 @@
+--- scripts/base ---
+total 1940
+-rwxr-xr-x 1 alpha alpha 1980720 Nov 29 13:32 arm64-busybox
+-rw-rw-r-- 1 alpha alpha     999 Nov 29 15:41 NOTICE
+--- sha256 ---
+f10ec6f1c3b41b6015cc0f15c11a4ce4e06fff158e20bdbe9a527a3ed3ea752a  scripts/base/arm64-busybox
+--- BLOBS reference ---
+30:| `scripts/base/arm64-busybox` (BusyBox v1.38.0, Debian `1:1.38.0-3+b1`) | Debian arm64 `busybox-static`, extracted from `out-pad-go/root/bin/busybox` | GPL-2.0-or-later; notice in `scripts/base/NOTICE` | Minimal fallback userspace for FAST_STAGE/test builds only. Release images must use the pinned `LRD_BASE_ROOTFS` Debian base (step 15). | Pinned by hash; provenance recorded in `scripts/base/NOTICE` |
+--- NOTICE ---
+Arm64 BusyBox binary — provenance
+================================
+
+File: scripts/base/arm64-busybox
+Version string: "BusyBox v1.38.0 (Debian 1:1.38.0-3+b1)"

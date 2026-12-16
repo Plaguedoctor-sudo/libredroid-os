@@ -1,17 +1,68 @@
 #!/usr/bin/env bash
 # lrd-update / lrd-ota — check, download, stage, apply, rollback, and confirm A/B OTA system updates.
-# In A/B architecture, updates are staged to the INACTIVE slot and armed.
-# A failed update is automatically reverted by the bootloader without userspace intervention.
+# Fail-closed cryptographic verification (GPG or pinned RSA-SHA256) on manifests and all payloads.
 set -Eeuo pipefail
 
 STORE="${LRD_STORE:-/lrdstore}"
 KEYRING="${LRD_KEYRING:-/usr/share/lrd/keys/update.gpg}"
+GPG_PUBKEY="${LRD_OTA_GPG_PUB:-}"
 VERITY_PUBKEY="${LRD_VERITY_KEY:-/etc/lrd/keys/verity.pub.pem}"
 BC="${LRD_BOOTCOUNT_BIN:-$(command -v lrd-bootcount 2>/dev/null || echo "/usr/sbin/lrd-bootcount")}"
 
 say(){ printf '\033[1;36m::\033[0m %s\n' "$*"; }
 warn(){ printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die(){ printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
+
+verify_rsa_sig() {
+  local key="$1" sig="$2" file="$3" bits expected actual
+  [ -f "$key" ] && [ -f "$sig" ] && [ -f "$file" ] || return 1
+  bits="$(openssl pkey -pubin -in "$key" -text -noout 2>/dev/null | sed -n 's/.*(\([0-9]*\) bit).*/\1/p' | head -1)"
+  if [ -n "$bits" ] && [ "$bits" -gt 0 ] 2>/dev/null; then
+    expected=$(( bits / 8 ))
+    actual="$(wc -c < "$sig" | tr -d ' ')"
+    [ "$actual" = "$expected" ] || return 1
+  fi
+  openssl dgst -sha256 -verify "$key" -signature "$sig" "$file" >/dev/null 2>&1
+}
+
+verify_gpg_sig() {
+  local sig="$1" file="$2" kr="$KEYRING" tmp_dir=""
+  [ -f "$sig" ] && [ -f "$file" ] || return 1
+  # Reject trailing garbage after armored PGP signature
+  if grep -q 'BEGIN PGP SIGNATURE' "$sig" 2>/dev/null; then
+    python3 - "$sig" <<'PY' || return 1
+import sys
+data = open(sys.argv[1], "rb").read()
+sys.exit(0 if data.endswith(b"-----END PGP SIGNATURE-----\n") else 1)
+PY
+  fi
+  if [ ! -f "$kr" ] && [ -n "$GPG_PUBKEY" ] && [ -f "$GPG_PUBKEY" ]; then
+    tmp_dir="$(mktemp -d)"
+    gpg --dearmor < "$GPG_PUBKEY" > "$tmp_dir/ota.gpg" 2>/dev/null || { rm -rf "$tmp_dir"; return 1; }
+    kr="$tmp_dir/ota.gpg"
+  fi
+  [ -f "$kr" ] || { [ -n "$tmp_dir" ] && rm -rf "$tmp_dir"; return 1; }
+  local rc=0
+  gpg --no-default-keyring --keyring "$kr" --verify "$sig" "$file" >/dev/null 2>&1 || rc=$?
+  [ -n "$tmp_dir" ] && rm -rf "$tmp_dir"
+  return "$rc"
+}
+
+verify_ota_artifact() {
+  local file="$1" label="${2:-$(basename "$1")}"
+  [ -f "$file" ] || die "missing OTA artifact: $file"
+  if [ -f "${file}.asc" ] && { [ -f "$KEYRING" ] || [ -n "$GPG_PUBKEY" ]; }; then
+    verify_gpg_sig "${file}.asc" "$file" || die "GPG signature INVALID for $label"
+    say "GPG signature OK: $label"
+    return 0
+  fi
+  if [ -f "${file}.sig" ] && [ -f "$VERITY_PUBKEY" ]; then
+    verify_rsa_sig "$VERITY_PUBKEY" "${file}.sig" "$file" || die "RSA signature INVALID for $label"
+    say "RSA signature OK: $label"
+    return 0
+  fi
+  die "missing trusted signature or pinned verification key for $label (fail closed)"
+}
 
 cur_slot() {
   local s=""
@@ -63,6 +114,116 @@ current_version() {
   fi
 }
 
+verify_manifest_and_payloads() {
+  local ver="$1"
+  local manifest="$STORE/updates/lrd-update_${ver}.json"
+  verify_ota_artifact "$manifest" "manifest lrd-update_${ver}.json"
+
+  local rootfs="$STORE/updates/lrd-rootfs_${ver}.raw"
+  local boot="$STORE/updates/lrd-boot_${ver}.img"
+  [ -f "$rootfs" ] && verify_ota_artifact "$rootfs" "rootfs lrd-rootfs_${ver}.raw"
+  [ -f "$boot" ] && verify_ota_artifact "$boot" "boot lrd-boot_${ver}.img"
+
+  if [ -f "${rootfs}.sha256" ]; then
+    ( cd "$STORE/updates" && sha256sum -c "lrd-rootfs_${ver}.raw.sha256" ) || die "rootfs hash mismatch"
+  fi
+  if [ -f "${boot}.sha256" ]; then
+    ( cd "$STORE/updates" && sha256sum -c "lrd-boot_${ver}.img.sha256" ) || die "boot image hash mismatch"
+  fi
+}
+
+fsync_path() {
+  local target="$1"
+  python3 - "$target" <<'PY'
+import os, sys
+p = sys.argv[1]
+fd = os.open(p, os.O_RDONLY)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)
+d = os.path.dirname(os.path.abspath(p)) or "."
+dfd = os.open(d, os.O_RDONLY)
+try:
+    os.fsync(dfd)
+finally:
+    os.close(dfd)
+PY
+}
+
+atomic_write_file() {
+  local src="$1" dst="$2"
+  local dir tmp
+  dir="$(dirname "$dst")"
+  mkdir -p "$dir"
+  tmp="${dst}.new.$$"
+  cp -f "$src" "$tmp"
+  fsync_path "$tmp"
+  local src_sha dst_sha
+  src_sha="$(sha256sum "$src" | awk '{print $1}')"
+  dst_sha="$(sha256sum "$tmp" | awk '{print $1}')"
+  [ "$src_sha" = "$dst_sha" ] || { rm -f "$tmp"; die "atomic copy SHA-256 mismatch for $dst"; }
+  mv -f "$tmp" "$dst"
+  fsync_path "$dst"
+}
+
+atomic_write_text() {
+  local content="$1" dst="$2"
+  local dir tmp
+  dir="$(dirname "$dst")"
+  mkdir -p "$dir"
+  tmp="${dst}.new.$$"
+  printf '%s' "$content" > "$tmp"
+  fsync_path "$tmp"
+  mv -f "$tmp" "$dst"
+  fsync_path "$dst"
+}
+
+recover_incomplete_transactions() {
+  local slot txn state
+  for slot in a b; do
+    txn="$STORE/.ota-txn-${slot}.json"
+    [ -f "$txn" ] || continue
+    state="$(jq -r '.state // "unknown"' "$txn" 2>/dev/null || echo "corrupt")"
+    if [ "$state" != "committed" ]; then
+      warn "recovering interrupted OTA transaction for slot $slot (state=$state)"
+      rm -f "$STORE/lrd-rootfs_${slot}.raw.new"* \
+            "$STORE/lrd-boot_${slot}.img.new"* \
+            "$STORE/lrd-vendor_boot_${slot}.img.new"* \
+            "$STORE/lrd-version_${slot}.new"* \
+            "$STORE/verity/lrd-verity_${slot}.json.new"* \
+            "$STORE/verity/lrd-verity_${slot}.json.sig.new"* \
+            "$STORE/verity/lrd-verity_${slot}.json.asc.new"*
+      if [ -n "${LRD_SLOT_DEV_DIR:-}" ]; then
+        rm -f "${LRD_SLOT_DEV_DIR}/boot_${slot}.img.new"* "${LRD_SLOT_DEV_DIR}/vendor_boot_${slot}.img.new"*
+      fi
+      rm -f "$STORE/lrd-version_${slot}"
+      atomic_write_text "$(jq -nc --arg state "aborted" --arg slot "$slot" '{state:$state,slot:$slot}')" "$txn"
+      fsync_path "$STORE"
+    fi
+  done
+  rm -f "$STORE"/*.new.* "$STORE/verity"/*.new.* 2>/dev/null || true
+}
+
+write_slot_image_atomic() {
+  local src="$1" kind="$2" slot="$3"
+  local store_dst="$STORE/lrd-${kind}_${slot}.img"
+  atomic_write_file "$src" "$store_dst"
+
+  local dev_dir="${LRD_SLOT_DEV_DIR:-}"
+  if [ -n "$dev_dir" ]; then
+    atomic_write_file "$src" "${dev_dir}/${kind}_${slot}.img"
+  elif [ "${LRD_FLASH_BLOCK_SLOTS:-0}" = "1" ] && [ -b "/dev/block/by-name/${kind}_${slot}" ]; then
+    local blk="/dev/block/by-name/${kind}_${slot}"
+    dd if="$src" of="$blk" bs=1M conv=fsync status=none
+    local bytes src_sha blk_sha
+    bytes="$(stat -c %s "$src")"
+    src_sha="$(sha256sum "$src" | awk '{print $1}')"
+    blk_sha="$(head -c "$bytes" "$blk" | sha256sum | awk '{print $1}')"
+    [ "$src_sha" = "$blk_sha" ] || die "block slot verification failed on $blk"
+  fi
+}
+
 cmd="${1:-status}"
 shift || true
 
@@ -75,17 +236,7 @@ check)
   [ -n "$latest" ] || die "no update sets found in $STORE/updates"
   ver="$(basename "$latest" .json | sed 's/^lrd-update_//')"
 
-  if [ -f "$KEYRING" ] && [ -f "$latest.asc" ]; then
-    gpg --no-default-keyring --keyring "$KEYRING" --verify "$latest.asc" "$latest" 2>/dev/null \
-      || die "manifest signature INVALID"
-    say "GPG manifest signature OK"
-  elif [ -f "$VERITY_PUBKEY" ] && [ -f "$latest.sig" ]; then
-    openssl dgst -sha256 -verify "$VERITY_PUBKEY" -signature "$latest.sig" "$latest" 2>/dev/null \
-      || die "OpenSSL manifest signature INVALID"
-    say "OpenSSL manifest signature OK"
-  else
-    warn "no verification key found — signatures unverified"
-  fi
+  verify_ota_artifact "$latest" "manifest lrd-update_${ver}.json"
 
   jq . "$latest"
   echo
@@ -101,90 +252,132 @@ download)
 
   if [ -n "${LRD_UPDATE_URL:-}" ]; then
     say "fetching $ver from $LRD_UPDATE_URL"
-    for f in "lrd-rootfs_${ver}.raw" "lrd-rootfs_${ver}.raw.sha256" "lrd-rootfs_${ver}.raw.asc" \
-             "lrd-boot_${ver}.img" "lrd-boot_${ver}.img.sha256" "lrd-boot_${ver}.img.asc" \
-             "lrd-update_${ver}.json" "lrd-update_${ver}.json.asc"; do
+    for f in "lrd-rootfs_${ver}.raw" "lrd-rootfs_${ver}.raw.sha256" "lrd-rootfs_${ver}.raw.asc" "lrd-rootfs_${ver}.raw.sig" \
+             "lrd-boot_${ver}.img" "lrd-boot_${ver}.img.sha256" "lrd-boot_${ver}.img.asc" "lrd-boot_${ver}.img.sig" \
+             "lrd-update_${ver}.json" "lrd-update_${ver}.json.asc" "lrd-update_${ver}.json.sig"; do
       [ -f "$STORE/updates/$f" ] && continue
-      curl -fL --progress-bar "$LRD_UPDATE_URL/$f" -o "$STORE/updates/$f" 2>/dev/null || warn "missing $f"
+      curl -fL --progress-bar "$LRD_UPDATE_URL/$f" -o "$STORE/updates/$f" 2>/dev/null || true
     done
   fi
 
-  say "verifying payload checksums"
-  if [ -f "$STORE/updates/lrd-rootfs_${ver}.raw.sha256" ]; then
-    ( cd "$STORE/updates" && sha256sum -c "lrd-rootfs_${ver}.raw.sha256" ) || die "rootfs hash mismatch"
-  fi
-  if [ -f "$STORE/updates/lrd-boot_${ver}.img.sha256" ]; then
-    ( cd "$STORE/updates" && sha256sum -c "lrd-boot_${ver}.img.sha256" ) || die "boot image hash mismatch"
-  fi
+  say "verifying OTA manifest and payload signatures + checksums"
+  verify_manifest_and_payloads "$ver"
 
   echo "$ver" > "$STORE/updates/.staged-version"
-  say "downloaded and checksum verified: $ver"
+  say "downloaded and signature verified: $ver"
   ;;
 
 stage)
   need_root
   mount_store
+  recover_incomplete_transactions
   ver="$(cat "$STORE/updates/.staged-version" 2>/dev/null || true)"
   [ -n "$ver" ] || die "no update package downloaded — run 'lrd-update download' first"
   slot="$(other_slot)"
-  say "staging update $ver to inactive slot $slot (currently running slot: $(cur_slot))"
+  say "verifying signatures before staging $ver to inactive slot $slot (active: $(cur_slot))"
 
-  # Stage rootfs and boot image
-  if [ -f "$STORE/updates/lrd-rootfs_${ver}.raw" ]; then
-    cp -f "$STORE/updates/lrd-rootfs_${ver}.raw" "$STORE/lrd-rootfs_${slot}.raw.new"
-    mv -f "$STORE/lrd-rootfs_${slot}.raw.new" "$STORE/lrd-rootfs_${slot}.raw"
+  verify_manifest_and_payloads "$ver"
+
+  # Verify manifest rollbackIndex before staging
+  manifest="$STORE/updates/lrd-update_${ver}.json"
+  manifest_ri="$(jq -r '.rollbackIndex // 0' "$manifest" 2>/dev/null || echo 0)"
+  counter_store="${LRD_ROLLBACK_STORE:-/var/lib/lrd/rollback_counter}"
+  if [ -f "$counter_store" ]; then
+    cur_counter="$(cat "$counter_store" 2>/dev/null || echo 0)"
+    if [ "$manifest_ri" -lt "$cur_counter" ]; then
+      die "ANTI-ROLLBACK REJECT: manifest rollbackIndex ($manifest_ri) < active counter ($cur_counter)"
+    fi
   fi
-  if [ -f "$STORE/updates/lrd-boot_${ver}.img" ]; then
-    cp -f "$STORE/updates/lrd-boot_${ver}.img" "$STORE/lrd-boot_${slot}.img"
-  fi
 
-  echo "$ver" > "$STORE/lrd-version_${slot}"
-
-  # Verity metadata staging and anti-rollback verification
-  mkdir -p "$STORE/verity"
+  # Verity metadata signature & anti-rollback verification BEFORE touching slot
+  vmeta_src=""
   if [ -f "$STORE/updates/lrd-verity_${slot}.json" ]; then
-    cp -f "$STORE/updates/lrd-verity_${slot}.json"* "$STORE/verity/" 2>/dev/null || true
+    vmeta_src="$STORE/updates/lrd-verity_${slot}.json"
   elif [ -f "$STORE/updates/lrd-verity.json" ]; then
-    cp -f "$STORE/updates/lrd-verity.json"* "$STORE/verity/lrd-verity_${slot}.json" 2>/dev/null || true
+    vmeta_src="$STORE/updates/lrd-verity.json"
   fi
-
-  # Monotonic anti-rollback validation
-  meta="$STORE/verity/lrd-verity_${slot}.json"
-  if [ -f "$meta" ]; then
-    say "verifying update crypto layout and anti-rollback counter"
-    new_counter="$(jq -r '.monotonicCounter // 0' "$meta" 2>/dev/null || echo 0)"
-    counter_store="${LRD_ROLLBACK_STORE:-/var/lib/lrd/rollback_counter}"
+  if [ -n "$vmeta_src" ]; then
+    verify_ota_artifact "$vmeta_src" "verity metadata $(basename "$vmeta_src")"
+    new_counter="$(jq -r '.rollbackIndex // 0' "$vmeta_src" 2>/dev/null || echo 0)"
     if [ -f "$counter_store" ]; then
       cur_counter="$(cat "$counter_store" 2>/dev/null || echo 0)"
       if [ "$new_counter" -lt "$cur_counter" ]; then
-        die "ANTI-ROLLBACK REJECT: new counter ($new_counter) < active counter ($cur_counter)"
+        die "ANTI-ROLLBACK REJECT: verity rollbackIndex ($new_counter) < active counter ($cur_counter)"
       fi
     fi
   fi
 
+  # Begin atomic staging transaction for inactive slot only
+  txn_file="$STORE/.ota-txn-${slot}.json"
+  rm -f "$STORE/lrd-version_${slot}"
+  atomic_write_text "$(jq -nc --arg state "staging" --arg ver "$ver" --arg slot "$slot" '{state:$state,version:$ver,slot:$slot}')" "$txn_file"
+
+  if [ -n "${LRD_SIMULATE_POWERCUT_STAGE:-}" ]; then
+    say "testing powercut point: $LRD_SIMULATE_POWERCUT_STAGE"
+  fi
+
+  # Stage verified rootfs, boot, vendor_boot, and verity metadata atomically with fsync
+  if [ -f "$STORE/updates/lrd-rootfs_${ver}.raw" ]; then
+    atomic_write_file "$STORE/updates/lrd-rootfs_${ver}.raw" "$STORE/lrd-rootfs_${slot}.raw"
+  fi
+  [ "${LRD_SIMULATE_POWERCUT_STAGE:-}" = "after_rootfs" ] && exit 137
+
+  if [ -f "$STORE/updates/lrd-boot_${ver}.img" ]; then
+    write_slot_image_atomic "$STORE/updates/lrd-boot_${ver}.img" "boot" "$slot"
+  fi
+  [ "${LRD_SIMULATE_POWERCUT_STAGE:-}" = "after_boot" ] && exit 137
+
+  if [ -f "$STORE/updates/lrd-vendor_boot_${ver}.img" ]; then
+    verify_ota_artifact "$STORE/updates/lrd-vendor_boot_${ver}.img" "vendor_boot lrd-vendor_boot_${ver}.img"
+    write_slot_image_atomic "$STORE/updates/lrd-vendor_boot_${ver}.img" "vendor_boot" "$slot"
+  fi
+  [ "${LRD_SIMULATE_POWERCUT_STAGE:-}" = "after_vendor_boot" ] && exit 137
+
+  mkdir -p "$STORE/verity"
+  if [ -f "$STORE/updates/lrd-verity_${slot}.json" ]; then
+    atomic_write_file "$STORE/updates/lrd-verity_${slot}.json" "$STORE/verity/lrd-verity_${slot}.json"
+    [ -f "$STORE/updates/lrd-verity_${slot}.json.sig" ] && atomic_write_file "$STORE/updates/lrd-verity_${slot}.json.sig" "$STORE/verity/lrd-verity_${slot}.json.sig"
+    [ -f "$STORE/updates/lrd-verity_${slot}.json.asc" ] && atomic_write_file "$STORE/updates/lrd-verity_${slot}.json.asc" "$STORE/verity/lrd-verity_${slot}.json.asc"
+  elif [ -f "$STORE/updates/lrd-verity.json" ]; then
+    atomic_write_file "$STORE/updates/lrd-verity.json" "$STORE/verity/lrd-verity_${slot}.json"
+    [ -f "$STORE/updates/lrd-verity.json.sig" ] && atomic_write_file "$STORE/updates/lrd-verity.json.sig" "$STORE/verity/lrd-verity_${slot}.json.sig"
+    [ -f "$STORE/updates/lrd-verity.json.asc" ] && atomic_write_file "$STORE/updates/lrd-verity.json.asc" "$STORE/verity/lrd-verity_${slot}.json.asc"
+  fi
+  [ "${LRD_SIMULATE_POWERCUT_STAGE:-}" = "after_verity" ] && exit 137
+
+  atomic_write_text "${ver}"$'\n' "$STORE/lrd-version_${slot}"
+  atomic_write_text "$(jq -nc --arg state "committed" --arg ver "$ver" --arg slot "$slot" '{state:$state,version:$ver,slot:$slot}')" "$txn_file"
+
   sync
-  say "update $ver staged cleanly into slot $slot. Run 'lrd-update apply' to arm and reboot."
+  say "update $ver verified and staged atomically into slot $slot. Run 'lrd-update apply' to arm and reboot."
   ;;
 
 apply)
   need_root
+  mount_store
+  recover_incomplete_transactions
   slot="$(other_slot)"
+  if [ -f "$STORE/.ota-txn-${slot}.json" ]; then
+    txn_state="$(jq -r '.state // ""' "$STORE/.ota-txn-${slot}.json" 2>/dev/null || true)"
+    [ "$txn_state" = "committed" ] || die "refusing to arm uncommitted slot $slot (state=${txn_state:-missing})"
+  fi
+  [ -f "$STORE/lrd-version_${slot}" ] || die "refusing to arm slot $slot without committed staged version"
   tries="${1:-3}"
   say "arming inactive slot $slot with $tries boot attempts"
   if [ -x "$BC" ]; then
     "$BC" --arm "$slot" "$tries"
   fi
 
-  # Write pending record for user/UI confirmation
   VAR_LIB_DIR="${LRD_VAR_LIB_DIR:-/var/lib/lrd}"
   mkdir -p "$VAR_LIB_DIR" 2>/dev/null || true
-  jq -nc --arg from "$(current_version)" \
+  atomic_write_text "$(jq -nc --arg from "$(current_version)" \
          --arg to "$(cat "$STORE/lrd-version_${slot}" 2>/dev/null || echo "unknown")" \
          --arg slot "$slot" \
          --arg tries "$tries" \
          --arg at "$(date -Is 2>/dev/null || date -u)" \
-         '{from:$from, to:$to, slot:$slot, tries:($tries|tonumber), at:$at, armed:true}' \
-         > "$VAR_LIB_DIR/update.pending" 2>/dev/null || true
+         '{from:$from, to:$to, slot:$slot, tries:($tries|tonumber), at:$at, armed:true}')" \
+         "$VAR_LIB_DIR/update.pending"
+  rm -f "$STORE/.ota-txn-${slot}.json" 2>/dev/null || true
 
   sync
   say "slot $slot successfully armed."

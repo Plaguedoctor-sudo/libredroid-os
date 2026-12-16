@@ -1,4 +1,4 @@
-systemd systemd-sysv udev dbus iproute2 procps
+systemd systemd-sysv systemd-container apparmor udev dbus iproute2 procps
 linux-image-amd64 initramfs-tools live-boot live-boot-initramfs-tools
 cage chromium nodejs seatd
 mesa-vulkan-drivers libgl1-mesa-dri libglx-mesa0 libegl-mesa0

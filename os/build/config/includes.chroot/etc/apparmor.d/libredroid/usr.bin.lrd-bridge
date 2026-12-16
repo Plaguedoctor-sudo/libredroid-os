@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for LibreDroid bridge (/opt/libredroid/server.js on node)
+#include <tunables/global>
+
+profile lrd-bridge /usr/bin/node flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  /opt/libredroid/** r,
+  /usr/share/nodejs/** r,
+  /usr/lib/nodejs/** r,
+  /usr/lib/*/nodejs/** r,
+  /usr/share/novnc/** r,
+  /etc/ssl/certs/** r,
+  /usr/share/ca-certificates/** r,
+  /etc/lrd/bridge.token r,
+  /etc/lrd/bridge.env r,
+  /etc/lrd/bridge/** r,
+  /run/lrd/** rw,
+  /run/libredroid/** rw,
+  /var/lib/libredroid/** rw,
+  /tmp/** rwk,
+
+  owner /proc/[0-9]*/** r,
+  /proc/cpuinfo r,
+  /proc/meminfo r,
+  /proc/stat r,
+  /proc/uptime r,
+  /proc/loadavg r,
+  /proc/net/** r,
+
+  /usr/bin/lrd-bridge-auth Cx -> lrd-bridge-auth,
+  /usr/bin/lrd-* rix,
+  /usr/bin/systemctl rix,
+  /usr/bin/uptime rix,
+  /usr/bin/uname rix,
+  /usr/bin/ip rix,
+  /usr/bin/nmcli rix,
+  /usr/bin/brightnessctl rix,
+  /usr/bin/dash rix,
+  /bin/sh rix,
+
+  /run/systemd/journal/socket w,
+  /sys/fs/cgroup/** r,
+  /sys/devices/system/cpu/** r,
+  /sys/class/power_supply/** r,
+  /sys/class/backlight/** rw,
+
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network unix stream,
+  network netlink raw,
+
+  deny capability sys_admin,
+  deny capability sys_ptrace,
+  deny ptrace,
+
+  profile lrd-bridge-auth /usr/bin/lrd-bridge-auth flags=(attach_disconnected) {
+    #include <abstractions/base>
+    /run/libredroid/bridge-tokens.json r,
+    /etc/lrd/bridge.token r,
+    /run/systemd/journal/socket w,
+    deny network,
+  }
+}

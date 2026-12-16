@@ -30,6 +30,7 @@ Usage:
 Flags:
   --dry-run                            Simulate commands without executing USB writes
   --yes, -y                            Skip confirmation prompts
+  --slot <a|b>                         Target slot for restore-stock (default: a)
 
 Examples:
   $0 probe
@@ -42,6 +43,16 @@ EOF
 
 DRY_RUN=0
 ASSUME_YES=0
+RESTORE_SLOT="a"
+CLEANUP_DIRS=()
+
+cleanup() {
+    local d
+    for d in "${CLEANUP_DIRS[@]:-}"; do
+        [ -n "$d" ] && rm -rf "$d"
+    done
+}
+trap cleanup EXIT
 
 check_mtkclient() {
     if ! command -v mtk >/dev/null 2>&1 && ! python3 -m mtkclient --help >/dev/null 2>&1; then
@@ -52,7 +63,19 @@ check_mtkclient() {
     return 0
 }
 
+assert_safe_partition() {
+    local part="${2:-}"
+    if [ "${1:-}" = "w" ] || [ "${1:-}" = "erase" ] || [ "${1:-}" = "format" ]; then
+        local critical
+        for critical in "${CRITICAL_PARTITIONS[@]}"; do
+            [ "$part" = "$critical" ] && die "Refusing to write critical calibration partition: $part"
+        done
+    fi
+    return 0
+}
+
 mtk_exec() {
+    assert_safe_partition "$@"
     if [ "$DRY_RUN" -eq 1 ]; then
         say "[DRY-RUN] Would execute: mtk $*"
         return 0
@@ -92,12 +115,17 @@ cmd_backup() {
     say "Preparing full calibration backup to: $out_dir"
     mkdir -p "$out_dir"
 
-    say "Protecting NVRAM/NVDATA device calibration data..."
+    say "Backing up boot and calibration partitions (NVRAM/NVDATA are read-only reads)..."
     local parts=("boot_a" "boot_b" "vendor_boot_a" "vendor_boot_b" "vbmeta_a" "vbmeta_b" "dtbo_a" "dtbo_b" "nvram" "nvdata" "proinfo")
+    local failed=0
     for p in "${parts[@]}"; do
         say "Backing up partition: $p -> $out_dir/${p}.img"
-        mtk_exec r "$p" "$out_dir/${p}.img" || true
+        if ! mtk_exec r "$p" "$out_dir/${p}.img"; then
+            warn "Failed to read partition $p"
+            failed=$((failed + 1))
+        fi
     done
+    [ "$failed" -eq 0 ] || die "$failed partition reads failed; backup is incomplete."
     say "${GREEN}✔ Backup sequence finished.${NC}"
 }
 
@@ -140,23 +168,21 @@ cmd_restore_stock() {
     [ -n "$dev" ] || usage
 
     say "${BOLD}Emergency Stock Firmware Rollback Harness${NC}"
-    local stock_images=""
-    if [ "$dev" = "OP5DA6L1" ] || [ "$dev" = "OPD2304" ]; then
-        stock_images="$REPO_ROOT/stock_firmware/OnePlus_Pad_Go_OPD2304_MT6789_EX_11_A.30_231025_MXML/Firmware/IMAGES"
-    elif [ "$dev" = "vidofnir" ]; then
-        stock_images="$REPO_ROOT/halium-vidofnir/partitions"
-    else
-        die "Unknown device: $dev. Supported: vidofnir, OP5DA6L1"
-    fi
+    local view_dir="/tmp/lrd_stock_view_$$"
+    local stock_images
+    stock_images=$(python3 "$REPO_ROOT/halium-vidofnir/firmware_sources.py" "$dev" --view "$view_dir") || \
+        die "Could not resolve stock firmware for '$dev' (see resolver output above)."
+    CLEANUP_DIRS+=("$view_dir")
 
-    [ -d "$stock_images" ] || die "Stock firmware directory not found at $stock_images"
+    [ -d "$stock_images" ] || die "Stock firmware view not found at $stock_images"
 
     say "Verified stock firmware source: $stock_images"
     local restore_parts=("boot" "vendor_boot" "dtbo" "vbmeta" "vbmeta_system" "vbmeta_vendor")
 
     for p in "${restore_parts[@]}"; do
         [ -f "$stock_images/${p}.img" ] || die "Missing stock partition image: $stock_images/${p}.img"
-        say "  • Stock $p: $(stat -c%s "$stock_images/${p}.img") bytes"
+        [ -s "$stock_images/${p}.img" ] || die "Empty stock image: $stock_images/${p}.img"
+        say "  • Stock $p: $(stat -Lc%s "$stock_images/${p}.img") bytes"
     done
 
     if [ "$DRY_RUN" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
@@ -165,14 +191,15 @@ cmd_restore_stock() {
         [[ "$confirm" =~ ^[yY]$ ]] || die "Aborted by user."
     fi
 
+    local slot="${RESTORE_SLOT:-a}"
+    [[ "$slot" =~ ^[ab]$ ]] || die "Slot must be 'a' or 'b'"
+    say "Target slot: $slot (the opposite slot is left untouched)"
     for p in "${restore_parts[@]}"; do
-        for s in "a" "b"; do
-            say "Restoring stock ${p}_${s}..."
-            mtk_exec w "${p}_${s}" "$stock_images/${p}.img"
-        done
+        say "Restoring stock ${p}_${slot}..."
+        mtk_exec w "${p}_${slot}" "$stock_images/${p}.img"
     done
 
-    say "${GREEN}✔ Emergency stock recovery complete. Device is restored to stock firmware.${NC}"
+    say "${GREEN}✔ Stock partitions restored to slot_${slot}. Verify boot before relying on the device.${NC}"
 }
 
 # Parse options
@@ -181,12 +208,17 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         --yes|-y) ASSUME_YES=1; shift ;;
+        --slot) RESTORE_SLOT="$2"; shift 2 ;;
         *) POSITIONAL+=("$1"); shift ;;
     esac
 done
 
 [ ${#POSITIONAL[@]} -gt 0 ] || usage
 CMD="${POSITIONAL[0]}"
+
+if [ "$DRY_RUN" -eq 0 ] && [ "$CMD" != "probe" ]; then
+    check_mtkclient || die "mtkclient is required for real device writes. Install it or use --dry-run."
+fi
 
 case "$CMD" in
     probe) cmd_probe ;;

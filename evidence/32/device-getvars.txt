@@ -1,0 +1,75 @@
+# OP5DA6L1 fastboot read-only getvars — 2026-12-16T04:50:36Z
+Serial: WOXKUCMNQKQWUGTG
+
+$ fastboot getvar all
+(bootloader) 	off-mode-charge: 1
+(bootloader) 	slot-retry-count:b: 0
+(bootloader) 	slot-retry-count:a: 1
+(bootloader) 	slot-successful:b: no
+(bootloader) 	slot-successful:a: yes
+(bootloader) 	slot-unbootable:b: no
+(bootloader) 	slot-unbootable:a: no
+(bootloader) 	slot-count: 2
+(bootloader) 	current-slot: a
+(bootloader) 	unlocked: yes
+(bootloader) 	secure: no
+(bootloader) 	partition-type:userdata: f2fs
+(bootloader) 	partition-size:userdata: 1aacff8000
+(bootloader) 	has-slot:userdata: no
+(bootloader) 	partition-type:vbmeta_b: raw
+(bootloader) 	partition-type:vbmeta_a: raw
+(bootloader) 	partition-size:vbmeta_b: 800000
+(bootloader) 	partition-size:vbmeta_a: 800000
+(bootloader) 	has-slot:vbmeta: yes
+(bootloader) 	partition-type:super: raw
+(bootloader) 	partition-size:super: 2a0000000
+(bootloader) 	has-slot:super: no
+(bootloader) 	partition-type:md1img_b: raw
+(bootloader) 	partition-type:md1img_a: raw
+(bootloader) 	partition-size:md1img_b: c800000
+(bootloader) 	partition-size:md1img_a: c800000
+(bootloader) 	has-slot:md1img: yes
+(bootloader) 	partition-type:dtbo_b: raw
+(bootloader) 	partition-type:dtbo_a: raw
+(bootloader) 	partition-size:dtbo_b: 800000
+(bootloader) 	partition-size:dtbo_a: 800000
+(bootloader) 	has-slot:dtbo: yes
+(bootloader) 	partition-type:vendor_boot_b: raw
+(bootloader) 	partition-type:vendor_boot_a: raw
+(bootloader) 	partition-size:vendor_boot_b: 4000000
+(bootloader) 	partition-size:vendor_boot_a: 4000000
+(bootloader) 	has-slot:vendor_boot: yes
+(bootloader) 	partition-type:boot_b: raw
+(bootloader) 	partition-type:boot_a: raw
+(bootloader) 	partition-size:boot_b: 4000000
+(bootloader) 	partition-size:boot_a: 4000000
+(bootloader) 	has-slot:boot: yes
+(bootloader) 	partition-type:lk_b: raw
+(bootloader) 	partition-type:lk_a: raw
+(bootloader) 	partition-size:lk_b: 500000
+(bootloader) 	partition-size:lk_a: 500000
+(bootloader) 	has-slot:lk: yes
+(bootloader) 	version-baseband: MOLY.LR13.R2.TC16.PR1.SP.V1.P33
+(bootloader) 	is-userspace: no
+(bootloader) 	serialno: WOXKUCMNQKQWUGTG
+(bootloader) 	product: k6789v1_64
+(bootloader) 	max-download-size: 0x4000000
+(bootloader) 	version-bootloader: k6789v1_64_7c880aa_202610301254
+(bootloader) 	version: 0.5
+all: Done!!
+Finished. Total time: 0.005s
+
+$ selected getvars
+unlocked: unlocked: yes
+current-slot: current-slot: a
+avb_custom_key: avb_custom_key: 
+verified: verified: 
+security_state: security_state: 
+is-userspace: is-userspace: no
+serialno: serialno: WOXKUCMNQKQWUGTG
+product: product: k6789v1_64
+variant: variant: 
+version-baseband: version-baseband: MOLY.LR13.R2.TC16.PR1.SP.V1.P33
+version-bootloader: version-bootloader: k6789v1_64_7c880aa_202610301254
+off-mode-charge: off-mode-charge: 1
+max-download-size: max-download-size: 0x4000000

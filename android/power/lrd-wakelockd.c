@@ -59,12 +59,22 @@ static void sig_handler(int sig) {
     g_running = 0;
 }
 
-static void sysfs_write(const char *path, const char *val) {
+static int simulation_enabled(void) {
+    const char *sim = getenv("LRD_SIMULATE");
+    const char *env = getenv("LRD_POWER_SIMULATE");
+    return (sim && strcmp(sim, "1") == 0) || (env && strcmp(env, "1") == 0);
+}
+
+static int has_power_sysfs(void) {
+    return access(SYSFS_POWER_STATE, W_OK) == 0 || access(SYSFS_WAKE_LOCK, W_OK) == 0;
+}
+
+static int sysfs_write(const char *path, const char *val) {
     FILE *f = fopen(path, "w");
-    if (f) {
-        fprintf(f, "%s\n", val);
-        fclose(f);
-    }
+    if (!f) return -1;
+    int ok = (fprintf(f, "%s\n", val) > 0);
+    if (fclose(f) != 0) ok = 0;
+    return ok ? 0 : -1;
 }
 
 static int acquire_wakelock(const char *name) {
@@ -74,19 +84,23 @@ static int acquire_wakelock(const char *name) {
         }
     }
     if (g_power.lock_count >= MAX_LOCKS) return -1;
+    if (sysfs_write(SYSFS_WAKE_LOCK, name) != 0 && !simulation_enabled()) {
+        return -2;
+    }
 
     snprintf(g_power.locks[g_power.lock_count].name, sizeof(g_power.locks[g_power.lock_count].name), "%s", name);
     g_power.locks[g_power.lock_count].acquired_at = time(NULL);
     g_power.lock_count++;
 
-    sysfs_write(SYSFS_WAKE_LOCK, name);
     return 0;
 }
 
 static int release_wakelock(const char *name) {
     for (int i = 0; i < g_power.lock_count; i++) {
         if (strcmp(g_power.locks[i].name, name) == 0) {
-            sysfs_write(SYSFS_WAKE_UNLOCK, name);
+            if (sysfs_write(SYSFS_WAKE_UNLOCK, name) != 0 && !simulation_enabled()) {
+                return -2;
+            }
             // Shift remaining
             for (int j = i; j < g_power.lock_count - 1; j++) {
                 g_power.locks[j] = g_power.locks[j + 1];
@@ -117,68 +131,104 @@ static void handle_client(int cfd) {
     memset(resp, 0, sizeof(resp));
 
     if (strcmp(cmd, "status") == 0) {
-        char locks_json[1024] = "[";
-        for (int i = 0; i < g_power.lock_count; i++) {
-            char entry[128];
-            snprintf(entry, sizeof(entry), "%s\"%s\"", (i > 0 ? "," : ""), g_power.locks[i].name);
-            strncat(locks_json, entry, sizeof(locks_json) - strlen(locks_json) - 1);
-        }
-        strncat(locks_json, "]", sizeof(locks_json) - strlen(locks_json) - 1);
+        int real_hw = has_power_sysfs();
+        if (!real_hw && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"simulated\":false,\"message\":\"Kernel /sys/power sysfs not writable; set LRD_SIMULATE=1 for tests.\"}\n");
+        } else {
+            char locks_json[1024] = "[";
+            for (int i = 0; i < g_power.lock_count; i++) {
+                char entry[128];
+                snprintf(entry, sizeof(entry), "%s\"%s\"", (i > 0 ? "," : ""), g_power.locks[i].name);
+                strncat(locks_json, entry, sizeof(locks_json) - strlen(locks_json) - 1);
+            }
+            strncat(locks_json, "]", sizeof(locks_json) - strlen(locks_json) - 1);
 
-        snprintf(resp, sizeof(resp),
-            "{\"status\":\"ok\",\"screen_on\":%s,\"s2idle_governor\":%s,\"wake_lock_count\":%d,\"wake_locks\":%s,\"charge_limit_pct\":%d,\"standby_drain_rate\":\"<1.5%%/hr\"}\n",
-            g_power.screen_on ? "true" : "false",
-            g_power.s2idle_active ? "true" : "false",
-            g_power.lock_count, locks_json, g_power.charge_limit_pct);
+            snprintf(resp, sizeof(resp),
+                "{\"status\":\"ok\",\"simulated\":%s,\"screen_on\":%s,\"s2idle_governor\":%s,\"wake_lock_count\":%d,\"wake_locks\":%s,\"charge_limit_pct\":%d,\"standby_drain_rate\":\"<1.5%%/hr\"}\n",
+                real_hw ? "false" : "true",
+                g_power.screen_on ? "true" : "false",
+                g_power.s2idle_active ? "true" : "false",
+                g_power.lock_count, locks_json, g_power.charge_limit_pct);
+        }
     }
     else if (strcmp(cmd, "wakelock-acquire") == 0) {
         if (strlen(arg) == 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Missing lock name\"}\n");
         } else {
-            acquire_wakelock(arg);
-            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"acquired\":\"%s\",\"active_locks\":%d}\n",
-                     arg, g_power.lock_count);
+            int rc = acquire_wakelock(arg);
+            if (rc == -2) {
+                snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"/sys/power/wake_lock not writable; set LRD_SIMULATE=1\"}\n");
+            } else if (rc < 0) {
+                snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Wake-lock limit reached\"}\n");
+            } else {
+                snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"acquired\":\"%s\",\"active_locks\":%d,\"simulated\":%s}\n",
+                         arg, g_power.lock_count, has_power_sysfs() ? "false" : "true");
+            }
         }
     }
     else if (strcmp(cmd, "wakelock-release") == 0) {
         if (strlen(arg) == 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Missing lock name\"}\n");
         } else {
-            release_wakelock(arg);
-            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"released\":\"%s\",\"active_locks\":%d}\n",
-                     arg, g_power.lock_count);
+            int rc = release_wakelock(arg);
+            if (rc == -2) {
+                snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"/sys/power/wake_unlock not writable; set LRD_SIMULATE=1\"}\n");
+            } else {
+                snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"released\":\"%s\",\"active_locks\":%d,\"simulated\":%s}\n",
+                         arg, g_power.lock_count, has_power_sysfs() ? "false" : "true");
+            }
         }
     }
     else if (strcmp(cmd, "screen-off") == 0) {
-        g_power.screen_on = 0;
-        g_power.screen_off_time = time(NULL);
-        if (g_power.lock_count == 0) {
-            g_power.s2idle_active = 1;
+        if (!has_power_sysfs() && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"Display/power governor sysfs unavailable; set LRD_SIMULATE=1\"}\n");
+        } else {
+            g_power.screen_on = 0;
+            g_power.screen_off_time = time(NULL);
+            if (g_power.lock_count == 0) {
+                g_power.s2idle_active = 1;
+            }
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"screen_on\":false,\"s2idle_pending\":true,\"simulated\":%s}\n",
+                     has_power_sysfs() ? "false" : "true");
         }
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"screen_on\":false,\"s2idle_pending\":true}\n");
     }
     else if (strcmp(cmd, "screen-on") == 0) {
-        g_power.screen_on = 1;
-        g_power.s2idle_active = 0;
-        snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"screen_on\":true,\"s2idle_active\":false}\n");
+        if (!has_power_sysfs() && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"Display/power governor sysfs unavailable; set LRD_SIMULATE=1\"}\n");
+        } else {
+            g_power.screen_on = 1;
+            g_power.s2idle_active = 0;
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"screen_on\":true,\"s2idle_active\":false,\"simulated\":%s}\n",
+                     has_power_sysfs() ? "false" : "true");
+        }
     }
     else if (strcmp(cmd, "suspend") == 0) {
         if (g_power.lock_count > 0) {
             snprintf(resp, sizeof(resp), "{\"status\":\"blocked\",\"message\":\"Suspend blocked by active wake-locks\",\"locks\":%d}\n",
                      g_power.lock_count);
-        } else {
+        } else if (sysfs_write(SYSFS_POWER_STATE, "freeze") == 0) {
             g_power.s2idle_active = 1;
-            sysfs_write(SYSFS_POWER_STATE, "freeze");
-            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"state\":\"s2idle_freeze\"}\n");
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"state\":\"s2idle_freeze\",\"simulated\":false}\n");
+        } else if (simulation_enabled()) {
+            g_power.s2idle_active = 1;
+            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"state\":\"s2idle_freeze\",\"simulated\":true}\n");
+        } else {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"/sys/power/state not writable; set LRD_SIMULATE=1\"}\n");
         }
     }
     else if (strcmp(cmd, "set-charge-limit") == 0) {
-        int lim = atoi(arg);
-        if (lim == 80 || lim == 100) {
-            g_power.charge_limit_pct = lim;
-            snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"charge_limit_pct\":%d}\n", lim);
+        if (!has_power_sysfs() && !simulation_enabled()) {
+            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"error\":\"NO_POWER_SYSFS\",\"message\":\"Charge control requires hardware sysfs or LRD_SIMULATE=1\"}\n");
         } else {
-            snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Supported charge limits: 80, 100\"}\n");
+            int lim = atoi(arg);
+            if (lim == 80 || lim == 100) {
+                g_power.charge_limit_pct = lim;
+                snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"charge_limit_pct\":%d,\"simulated\":%s}\n",
+                         lim, has_power_sysfs() ? "false" : "true");
+            } else {
+                snprintf(resp, sizeof(resp), "{\"status\":\"error\",\"message\":\"Supported charge limits: 80, 100\"}\n");
+            }
         }
     }
     else {

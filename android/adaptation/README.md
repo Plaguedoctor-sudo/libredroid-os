@@ -23,7 +23,7 @@ MediaTek Dimensity 9000 is challenging for mainline Linux:
 - **Vendor kernel 5.10/5.15 BSP**: Heavily patched, out-of-tree drivers.
 - **Dynamic Super Partitions & A/B**: Rootfs flashing requires fastboot initramfs chaining.
 
-**Recommendation**: Treat the OnePlus Pad as a web/kiosk target for the React shell today, or pursue the [Droidian/Halium path](file:///home/user/libredroid-os/os/arm/droidian/README.md). For native mainline porting, use an SDM845 device (e.g. OnePlus 6T).
+**Recommendation**: Treat the OnePlus Pad as a web/kiosk target for the React shell today, or pursue the [Droidian/Halium path](os/arm/droidian/README.md). For native mainline porting, use an SDM845 device (e.g. OnePlus 6T).
 
 ---
 
@@ -72,7 +72,7 @@ chmod +x os/arm/scripts/flash.sh
 
 ## 4. Kernel Configuration Fragment
 
-Mainline and BSP kernels must satisfy the options in [`libredroid.fragment`](file:///home/user/libredroid-os/os/arm/pmaports/libredroid-kernel-fragment/libredroid.fragment):
+Mainline and BSP kernels must satisfy the options in [`libredroid.fragment`](os/arm/pmaports/libredroid-kernel-fragment/libredroid.fragment):
 - `CONFIG_NFT_REDIRECT=y` — Essential for transparent Tor redirection in `lrd-tor-gw`.
 - `CONFIG_ANDROID_BINDERFS=y` — Required for Waydroid.
 - `CONFIG_NAMESPACES=y`, `CONFIG_NET_NS=y`, `CONFIG_USER_NS=y` — Namespace isolation fabric.

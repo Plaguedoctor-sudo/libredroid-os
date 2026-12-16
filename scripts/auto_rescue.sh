@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -e
 
-export ANDROID_USER_HOME="/home/user/libredroid-os/.adb"
-export ANDROID_SDK_HOME="/home/user/libredroid-os/.adb"
-export HOME="/home/user/libredroid-os/.adb"
+ADB_HOME="${ANDROID_USER_HOME:-${HOME}/.adb}"
+export ANDROID_USER_HOME="$ADB_HOME"
+export ANDROID_SDK_HOME="$ADB_HOME"
 
 echo "=== Fastboot Auto-Rescue Listener Active ==="
 echo "Waiting for device to connect in Fastboot mode..."
@@ -14,8 +14,14 @@ while true; do
     echo "Device detected: $DEV"
     echo "Checking current slot..."
     fastboot getvar current-slot || true
-    echo "Switching active slot back to slot b (Stock Android)..."
-    fastboot set_active b || true
+    CUR=$(fastboot getvar current-slot 2>&1 | sed -n 's/.*current-slot:[[:space:]]*//p' | head -n 1)
+    case "$CUR" in
+      a|_) OTHER=b ;;
+      b) OTHER=a ;;
+      *) echo "Unknown slot '$CUR'; refusing to guess a rollback slot."; sleep 2; continue ;;
+    esac
+    echo "Switching active slot to $OTHER (opposite slot)..."
+    fastboot set_active "$OTHER" || true
     echo "Checking slot again..."
     fastboot getvar current-slot || true
     echo "Rebooting device into stock OS..."

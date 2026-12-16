@@ -1,0 +1,58 @@
+# Step 59 check — per-app scoped bridge tokens and capability isolation
+UTC: 2026-12-16T12:48:18Z
+Bridge server copies in sync: OK
+[TEST] Starting server on port 3899
+[SERVER] [LRD-SECURITY] Provisioned new bridge token at /tmp/lrd-audit-home-3227/.lrd/bridge.token
+[SERVER] [LRD] backend: hostandroid.js mounted
+[SERVER] [LRD] backend: device.js mounted
+[SERVER] [LRD] backend: events.js mounted
+[SERVER] [LRD] backend: remedies.js mounted
+[SERVER] [LRD] backend: exec.js mounted
+[SERVER] [LRD] backend: apk.js mounted
+[SERVER] [LRD] backend: input.js mounted
+[SERVER] [LRD] backend: in-process watchers started
+[SERVER] [LRD] LibreDroid Shell listening on http://127.0.0.1:3899 (backend=hostandroid)
+[TEST] Server online. Beginning Security Regression Audits...
+[+] PASSED: GET /api/host/caps responds with 200
+[+] PASSED: GET /api/host/caps does NOT leak secret token in response
+[+] PASSED: GET / serves SPA index.html
+[+] PASSED: index.html contains securely injected window.__LRD_BRIDGE_TOKEN__
+[+] PASSED: POST /api/host/exec without token is rejected with 401 Unauthorized
+[+] PASSED: POST /api/host/exec with bogus token is rejected with 401 Unauthorized
+[+] PASSED: POST /api/host/exec with forbidden binary (bash) is rejected with 403 Forbidden
+[+] PASSED: POST /api/host/exec with command chaining (;) is rejected with 403 Forbidden
+[+] PASSED: POST /api/host/exec with root: true is rejected with 403 Forbidden
+[+] PASSED: POST /api/host/exec with safe command executes successfully
+[+] PASSED: POST /api/install/baremetal without confirm token is rejected with 400 Bad Request
+[+] PASSED: POST /api/install/baremetal on installed system is rejected with 403 Forbidden
+[+] PASSED: POST /api/processes/1/kill is rejected with 403 Forbidden
+[+] PASSED: Canary honeypot path (/.env) trips Intrusion Sentinel and returns 403 Forbidden
+[+] PASSED: Exploit / traversal signature detection intercepts request with 403 Forbidden
+[+] PASSED: High-assurance X-Frame-Options: DENY header present
+[+] PASSED: X-Content-Type-Options: nosniff header present
+[+] PASSED: Tech stack fingerprint X-Powered-By is suppressed
+[+] PASSED: API responses strictly enforce Cache-Control: no-store
+[+] PASSED: POST /api/app/register without root token is rejected with 401
+[+] PASSED: Register org.test.notes with storage-only scope
+[+] PASSED: Register org.test.contacts with contacts-only scope
+[+] PASSED: App token cannot access privileged POST /api/host/exec (403)
+[+] PASSED: Storage-scoped app token cannot call contacts endpoint (403)
+[+] PASSED: Cross-app token impersonation rejected with 401
+[+] PASSED: App A cannot write into App B storage namespace (403)
+[+] PASSED: App A can write its own scoped storage path without global root token
+[+] PASSED: Register org.test.sensorapp with camera/mic/location scope
+[+] PASSED: Camera fails closed before runtime grant (no black frames)
+[+] PASSED: Location fails closed before runtime grant
+[+] PASSED: App token cannot grant itself runtime permissions (403)
+[+] PASSED: Root revokes storage permission on org.test.notes
+[+] PASSED: Revoked storage permission blocks subsequent access immediately
+[+] PASSED: Fresh /api/contacts/list returns empty array
+[+] PASSED: Fresh /api/calendar/events returns empty array
+
+========================================
+ALL AUDIT VERIFICATION TESTS PASSED (35/35)
+========================================
+
+[SERVER] [LRD] received SIGTERM — draining
+
+PASS: per-app scoped tokens, capability checks, and cross-app isolation verified.

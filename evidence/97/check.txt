@@ -1,0 +1,29 @@
+# Step 97 check — CardDAV/CalDAV PIM sync (no hardcoded PIM defaults)
+UTC: 2026-12-16T15:30:12Z
+--- Check 1: Assert zero hardcoded fake contacts/events remain ---
+PASS: zero hardcoded contact or calendar defaults remain
+--- Check 2: Build UI and test bidirectional CardDAV & CalDAV sync ---
+
+> libredroid-os@1.0.0 build
+> tsc && vite build
+
+vite v6.4.5 building for production...
+transforming...
+✓ 1775 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     1.42 kB │ gzip:   0.76 kB
+dist/assets/index-CWsrwR-r.css    118.36 kB │ gzip:  17.68 kB
+dist/assets/rfb-CxsXsMUX.js       181.86 kB │ gzip:  54.82 kB
+dist/assets/index-C3WPR8Aw.js   1,251.00 kB │ gzip: 308.46 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 8.40s
+PASS: fresh /api/contacts/list & /api/calendar/events both return []
+PASS: CardDAV pull synced server contact -> Linus Sovereign
+PASS: CalDAV pull synced server event -> Kernel Release Review
+PASS: Bidirectional CardDAV PUT pushed Ada Local back to DAV server
+STEP97_PASS

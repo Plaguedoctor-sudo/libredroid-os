@@ -5,6 +5,7 @@
  */
 
 import { systemBus } from './systemBus';
+import { getBridgeToken } from './hardwareBridgeClient';
 
 /* ─────────────────────────── Types ─────────────────────────── */
 
@@ -39,6 +40,21 @@ export type UpdatePhase =
   | 'error'
   | 'up-to-date';
 
+export interface BootcountSlotInfo {
+  slot: 'a' | 'b';
+  success: number;
+  tries: number;
+}
+
+export interface BootcountState {
+  slots: number;
+  current: 'a' | 'b';
+  slot_suffix?: string;
+  backend?: string;
+  recovery_tries?: number;
+  slots_info: BootcountSlotInfo[];
+}
+
 export interface UpdateStatus {
   phase: UpdatePhase;
   manifest: UpdateManifest | null;
@@ -46,6 +62,18 @@ export interface UpdateStatus {
   errorMessage: string | null;
   currentVersion: string;
   currentSlot: 'a' | 'b' | null;
+  otherSlot: 'a' | 'b' | null;
+  slotSuffix: string | null;
+  stagedVersion: string | null;
+  latestVersion: string | null;
+  pending: boolean;
+  rollbackIndex: number | null;
+  rollbackEnforcement: string | null;
+  signatureStatus: 'verified' | 'invalid' | 'missing' | null;
+  verityVerified: boolean | null;
+  verityTier: number | null;
+  rootHash: string | null;
+  bootcount: BootcountState | null;
   lastChecked: number | null;
 }
 
@@ -53,17 +81,25 @@ export interface UpdateStatus {
 
 const OTA_STATUS_URL = '/api/ota/status';
 const OTA_MANIFEST_URL = '/api/ota/manifest';
+
+// Pinned at build time. Never take the verification key from the manifest:
+// that lets an attacker sign with their own key and "verify" successfully.
+export const PINNED_OTA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHBZbsI1mBk9X/ncPMRh9Nn0xDfut
+5cAA/2MlZOYj/weMXFCvrZQe8nF4rei5d7SlUrL3ztEi4KBplV8DleiGyg==
+-----END PUBLIC KEY-----
+`;
 const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
 const POLL_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 /* ─────────────────────────── Cosign verification ─────────────────── */
 
-async function verifyCosignSignature(
+export async function verifyCosignSignature(
   manifest: UpdateManifest,
 ): Promise<boolean> {
   try {
-    // Import the cosign public key (ECDSA P-256 / SPKI PEM stripped)
-    const keyData = pemToBuffer(manifest.cosignPublicKey);
+    // Import the build-time pinned ECDSA P-256 key, NOT manifest.cosignPublicKey.
+    const keyData = pemToBuffer(PINNED_OTA_PUBLIC_KEY);
     const cryptoKey = await crypto.subtle.importKey(
       'spki',
       keyData,
@@ -112,6 +148,18 @@ let _status: UpdateStatus = {
   errorMessage: null,
   currentVersion: CURRENT_VERSION,
   currentSlot: null,
+  otherSlot: null,
+  slotSuffix: null,
+  stagedVersion: null,
+  latestVersion: null,
+  pending: false,
+  rollbackIndex: null,
+  rollbackEnforcement: null,
+  signatureStatus: null,
+  verityVerified: null,
+  verityTier: null,
+  rootHash: null,
+  bootcount: null,
   lastChecked: null,
 };
 
@@ -148,11 +196,42 @@ export async function checkForUpdates(): Promise<UpdateManifest | null> {
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as { updateAvailable: boolean; latestVersion: string; currentSlot: 'a' | 'b' };
+    const data = await res.json() as {
+      updateAvailable: boolean;
+      latestVersion: string;
+      currentVersion?: string;
+      currentSlot: 'a' | 'b';
+      otherSlot?: 'a' | 'b';
+      slotSuffix?: string;
+      stagedVersion?: string;
+      pending?: boolean;
+      rollbackIndex?: number;
+      rollbackEnforcement?: string;
+      signatureStatus?: 'verified' | 'invalid' | 'missing';
+      verityVerified?: boolean;
+      verityTier?: number;
+      rootHash?: string;
+      bootcount?: BootcountState | null;
+    };
 
-    emitStatus({ currentSlot: data.currentSlot });
+    emitStatus({
+      currentVersion: data.currentVersion || CURRENT_VERSION,
+      currentSlot: data.currentSlot,
+      otherSlot: data.otherSlot ?? (data.currentSlot === 'a' ? 'b' : 'a'),
+      slotSuffix: data.slotSuffix ?? `_${data.currentSlot}`,
+      stagedVersion: data.stagedVersion ?? null,
+      latestVersion: data.latestVersion ?? null,
+      pending: Boolean(data.pending),
+      rollbackIndex: data.rollbackIndex ?? null,
+      rollbackEnforcement: data.rollbackEnforcement ?? null,
+      signatureStatus: data.signatureStatus ?? null,
+      verityVerified: data.verityVerified ?? null,
+      verityTier: data.verityTier ?? null,
+      rootHash: data.rootHash ?? null,
+      bootcount: data.bootcount ?? null,
+    });
 
-    if (!data.updateAvailable || data.latestVersion === CURRENT_VERSION) {
+    if (!data.updateAvailable || data.latestVersion === (data.currentVersion || CURRENT_VERSION)) {
       emitStatus({ phase: 'up-to-date' });
       return null;
     }
@@ -226,9 +305,12 @@ export async function applyUpdate(manifest: UpdateManifest): Promise<boolean> {
     systemBus.emit('system.update.applying', manifest, 'updateService');
 
     // Trigger A/B slot swap via backend
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const tok = getBridgeToken();
+    if (tok) headers['x-lrd-token'] = tok;
     const swapRes = await fetch('/api/ota/apply', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ version: manifest.version, slot: manifest.slot }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -242,6 +324,28 @@ export async function applyUpdate(manifest: UpdateManifest): Promise<boolean> {
     emitStatus({ phase: 'error', errorMessage: msg });
     systemBus.emit('system.update.error', { message: msg }, 'updateService');
     return false;
+  }
+}
+
+export async function triggerRollback(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const tok = getBridgeToken();
+    if (tok) headers['x-lrd-token'] = tok;
+    const res = await fetch('/api/ota/rollback', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) {
+      return { ok: false, error: body.error || `HTTP ${res.status}` };
+    }
+    await checkForUpdates();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 

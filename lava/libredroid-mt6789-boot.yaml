@@ -1,0 +1,82 @@
+# LAVA job template — LibreMobile bare-metal boot test (PRODUCTION_TODO step 71/72)
+#
+# STATUS: TEMPLATE ONLY — NOT VALIDATED. No LAVA instance or MT6789 device is
+# attached in this environment. Do not treat this file as evidence that step 71
+# or 72 is DONE. A real job must be run and its log signed into evidence/71/
+# and evidence/72/ before any support claim.
+#
+# Substitute {{DEVICE_TYPE}}, {{OP5DA6L1_SERIAL}}, {{RELEASE_URL}} and
+# {{TESTER_KEY_FINGERPRINT}} for your lab before submitting.
+
+job_name: libredroid-{{DEVICE_TYPE}}-signed-boot
+priority: medium
+visibility: public
+timeouts:
+  job:
+    minutes: 45
+  action:
+    minutes: 15
+
+device_type: {{DEVICE_TYPE}}   # e.g. oneplus-opd2304 / a MT6789 fastboot device
+
+actions:
+  - deploy:
+      timeout:
+        minutes: 15
+      to: fastboot
+      images:
+        boot:
+          url: {{RELEASE_URL}}/boot-OP5DA6L1-libremobile.img
+          image_type: boot
+        vendor_boot:
+          url: {{RELEASE_URL}}/vendor_boot-OP5DA6L1-libremobile.img
+          image_type: vendor_boot
+        vbmeta:
+          url: {{RELEASE_URL}}/vbmeta-OP5DA6L1.img
+          image_type: vbmeta
+        rootfs:
+          url: {{RELEASE_URL}}/libremobile-1.0-rc-OP5DA6L1.tar.xz
+          image_type: rootfs
+
+  - boot:
+      timeout:
+        minutes: 10
+      method: fastboot
+      commands:
+        - flashing unlock
+        - flash boot_b
+        - flash vendor_boot_b
+        - flash vbmeta_b
+        - set_active b
+        - reboot
+
+  - test:
+      timeout:
+        minutes: 20
+      failure_retry: 0
+      definitions:
+        - name: boot-integrity
+          from: inline
+          path: inline/boot-integrity.yaml
+          repository:
+          inline:
+            tests:
+              - name: kernel-init
+                description: capture serial/dmesg from power-on
+                command: /bin/sh -c 'dmesg | tee /lava-results/dmesg.txt'
+              - name: dm-verity-enforced
+                description: verity status must read enforced, not disabled
+                command: /bin/sh -c 'cat /run/libredroid/verity.json | grep -q enforced'
+              - name: no-kernel-panic
+                command: /bin/sh -c '! grep -qi "kernel panic" /lava-results/dmesg.txt'
+              - name: systemd-started
+                command: /bin/sh -c 'systemctl is-system-running --wait'
+
+artifacts:
+  - /lava-results/dmesg.txt
+  - /run/libredroid/verity.json
+
+# Post-run (manual, outside LAVA):
+#   gpg --detach-sign --local-user {{TESTER_KEY_FINGERPRINT}} dmesg.txt
+#   cp dmesg.txt dmesg.txt.sig evidence/72/
+#   bash scripts/check-step.sh 72

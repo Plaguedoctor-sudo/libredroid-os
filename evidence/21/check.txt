@@ -1,0 +1,33 @@
+# Step 21 check — key hierarchy design (re-run 2026-11-30)
+UTC: 2026-11-30T05:37:51Z
+
+$ test -f docs/KEYS.md && echo KEYS.md PRESENT
+KEYS.md PRESENT
+
+$ grep -c "^| \`" docs/KEYS.md  (artifact-to-key mapping rows)
+6
+
+$ grep -oE "^| \`[a-z]+\`" docs/KEYS.md  (roles)
+| `root`
+| `release`
+| `ota`
+| `avb`
+| `verity`
+| `tester`
+
+$ stale-claim check (must find no matches)
+PASS: no stale unsigned/no-keys claims
+
+$ published fingerprints
+=== root ===
+9EDA23130FA3A9AB1AA33860A35AA5921C8819E9
+=== release ===
+53D33279DD306001CA3C4F0B58ED0D89A92ABAB3
+=== ota ===
+394CC19B52D20504AC59AE1EE0CEDDF69E8187A1
+=== witness1 ===
+BB62F5E423600C624BFE50E4632B27A86DD92053
+=== witness2 ===
+74FDD42F966034D3C8F3E6F95DDCF149BD9C4545
+=== witness3 ===
+9FA641D30C8347F08948A079786E096497AF4063

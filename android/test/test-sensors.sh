@@ -16,6 +16,13 @@ HAPTICS_CTL="$MOBILE_ROOT/hardware/lrd-haptics"
 SERVICE_FILE="$MOBILE_ROOT/sensors/lrd-sensord.service"
 TUNING_DIR="$MOBILE_ROOT/camera/tuning"
 
+if file "$SENSORD" 2>/dev/null | grep -q aarch64; then
+    SIM_DIR="/tmp/lrd-host-sim"
+    mkdir -p "$SIM_DIR"
+    gcc -O2 -Wall "$MOBILE_ROOT/sensors/lrd-sensord.c" -o "$SIM_DIR/lrd-sensord" -lpthread -lm
+    SENSORD="$SIM_DIR/lrd-sensord"
+fi
+
 PASSED=0
 FAILED=0
 
@@ -50,7 +57,33 @@ test_camera_tuning() {
 }
 assert_ok "Libcamera MIPI-CSI2 sensor tuning profiles (IMX & ISOCELL 3A calibration)" test_camera_tuning
 
-# Test lrd-cam listing and synthetic frame capture
+# Fail-closed checks without LRD_SIMULATE=1
+test_fail_closed_defaults() {
+    local rc=0
+    env -u LRD_SIMULATE -u LRD_CAM_SIMULATE "$CAM_CTL" list >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    rc=0
+    env -u LRD_SIMULATE -u LRD_CAM_SIMULATE "$CAM_CTL" capture /tmp/libredroid/fail_frame.jpg >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+    [ ! -f /tmp/libredroid/fail_frame.jpg ]
+    rc=0
+    env -u LRD_SIMULATE "$HAPTICS_CTL" tap >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 0 ]
+
+    env -u LRD_SIMULATE -u LRD_SENSORS_SIMULATE "$SENSORD" >/dev/null 2>&1 &
+    local spid=$!
+    sleep 0.3
+    local sout
+    sout=$("$SENSOR_CTL" status 2>&1) || true
+    kill "$spid" 2>/dev/null || true
+    wait "$spid" 2>/dev/null || true
+    echo "$sout" | grep -q 'NO_IIO_HARDWARE\|"status":"error"'
+}
+assert_ok "Fail-closed refusal on camera, haptics, and sensors without LRD_SIMULATE=1" test_fail_closed_defaults
+
+export LRD_SIMULATE=1
+
+# Test lrd-cam listing and synthetic frame capture (explicit LRD_SIMULATE=1)
 test_cam_capture() {
     local list_out
     list_out=$("$CAM_CTL" list)
@@ -61,11 +94,11 @@ test_cam_capture() {
     "$CAM_CTL" capture "$cap_file" >/dev/null
     [ -f "$cap_file" ] || [ -f "${cap_file%.jpg}.ppm" ]
 }
-assert_ok "Camera controller status and frame capture pipeline" test_cam_capture
+assert_ok "Camera controller status and frame capture pipeline (LRD_SIMULATE=1)" test_cam_capture
 
 # Start Sensor Daemon
-echo "[*] Spawning lrd-sensord test instance..."
-"$SENSORD" &
+echo "[*] Spawning lrd-sensord test instance (LRD_SIMULATE=1)..."
+LRD_SIMULATE=1 "$SENSORD" &
 DAEMON_PID=$!
 sleep 0.3
 

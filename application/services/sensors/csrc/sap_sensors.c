@@ -18,6 +18,11 @@ static char g_accel_iio_path[512] = {0};
 static float g_accel_scale = 0.00980665f; // Standard m/s^2 scale default
 static bool g_has_hardware_iio = false;
 
+static bool sap_sensors_sim_enabled(void) {
+    const char *sim = getenv("LRD_SIMULATE");
+    return sim && strcmp(sim, "1") == 0;
+}
+
 /* Injected state for CI/containers */
 static float g_mock_ax = 0.0f;
 static float g_mock_ay = 9.80665f;
@@ -79,6 +84,9 @@ void sap_sensors_set_privacy_fuzzing(bool enable) {
 }
 
 int sap_sensors_inject_mock_iio(float ax, float ay, float az, float hinge_deg) {
+    if (!sap_sensors_sim_enabled()) {
+        return -2; // Simulated IIO injection disabled without LRD_SIMULATE=1
+    }
     g_mock_ax = ax;
     g_mock_ay = ay;
     g_mock_az = az;
@@ -89,6 +97,10 @@ int sap_sensors_inject_mock_iio(float ax, float ay, float az, float hinge_deg) {
 int sap_sensors_read_frame(sap_sensor_frame_t *out_frame) {
     if (!out_frame) return -1;
     if (!g_sensors_initialized) sap_sensors_init();
+
+    if (!g_has_hardware_iio && !sap_sensors_sim_enabled()) {
+        return -2; // No Linux IIO sensors and simulation disabled
+    }
 
     memset(out_frame, 0, sizeof(sap_sensor_frame_t));
     uint64_t now_ns = get_time_ns();

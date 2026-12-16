@@ -712,3 +712,54 @@ export async function callLrddRpc(method: string, params: any = {}): Promise<any
   return null;
 }
 
+async function bridgeJsonRequest<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const init: RequestInit = { method };
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const res = await authFetch(path, init);
+  const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+  if (!res.ok) {
+    throw new Error(data?.error || data?.message || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export interface PimConfigState {
+  carddavUrl: string;
+  caldavUrl: string;
+  username: string;
+  hasPassword: boolean;
+  lastCarddavSync?: string | null;
+  lastCaldavSync?: string | null;
+}
+
+export const fetchPimConfig = () => bridgeJsonRequest<PimConfigState & { ok: boolean }>('/api/pim/config');
+export const savePimConfig = (cfg: { carddavUrl?: string; caldavUrl?: string; username?: string; password?: string }) =>
+  bridgeJsonRequest('/api/pim/config', 'POST', cfg);
+export const syncCardDav = () => bridgeJsonRequest<{ ok: boolean; contacts: any[]; fetchedCount: number; pushedCount: number; lastSync: string }>('/api/pim/carddav/sync', 'POST', {});
+export const syncCalDav = () => bridgeJsonRequest<{ ok: boolean; events: any[]; fetchedCount: number; pushedCount: number; lastSync: string }>('/api/pim/caldav/sync', 'POST', {});
+
+export const fetchContactsList = () => bridgeJsonRequest<{ ok: boolean; contacts: any[] }>('/api/contacts/list');
+export const createBridgeContact = (c: any) => bridgeJsonRequest('/api/contacts/create', 'POST', c);
+export const updateBridgeContact = (id: string, c: any) => bridgeJsonRequest(`/api/contacts/${encodeURIComponent(id)}`, 'PUT', c);
+export const deleteBridgeContact = (id: string) => bridgeJsonRequest(`/api/contacts/${encodeURIComponent(id)}`, 'DELETE');
+
+export const fetchCalendarEvents = () => bridgeJsonRequest<{ ok: boolean; events: any[] }>('/api/calendar/events');
+export const createCalendarEvent = (e: any) => bridgeJsonRequest('/api/calendar/events', 'POST', e);
+export const deleteCalendarEvent = (id: string) => bridgeJsonRequest(`/api/calendar/events/${encodeURIComponent(id)}`, 'DELETE');
+
+export type PermissionDecision = 'granted' | 'denied' | 'prompt';
+export interface AppPermissionEntry {
+  appId: string;
+  registered: boolean;
+  permissions: Record<string, PermissionDecision>;
+}
+export const fetchAppPermissions = () =>
+  bridgeJsonRequest<{ ok: boolean; permissionsList: string[]; apps: AppPermissionEntry[]; prompts: any[] }>('/api/permissions');
+export const setAppPermission = (appId: string, permission: string, state: PermissionDecision) =>
+  bridgeJsonRequest(`/api/permissions/${encodeURIComponent(appId)}`, 'POST', { permission, state });
+export const fetchSystemSbom = () => bridgeJsonRequest<{ ok: boolean; path: string; sbom: any }>('/api/system/sbom');
+
+

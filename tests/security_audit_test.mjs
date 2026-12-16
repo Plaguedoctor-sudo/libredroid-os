@@ -3,11 +3,15 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 
+import os from 'os';
+
 const PORT = 3899;
+const TEST_LRD_HOME = path.join(os.tmpdir(), `lrd-audit-home-${process.pid}`);
 const TEST_ENV = {
   ...process.env,
   PORT: String(PORT),
   LRD_DEV_INSTALL: '0',
+  LRD_HOME: TEST_LRD_HOME,
 };
 
 async function sleep(ms) {
@@ -173,11 +177,111 @@ async function runTests() {
     // 15. MedScript Protocol Test: API Response Cache Suppression
     assert(capsRes.headers['cache-control']?.includes('no-store'), 'API responses strictly enforce Cache-Control: no-store');
 
+    // 16. Step 59: Per-app bridge token registration requires root shell token
+    const unauthRegRes = await httpRequest('POST', '/api/app/register', { 'content-type': 'application/json' }, {
+      appId: 'org.evil.app',
+      capabilities: ['storage'],
+    });
+    assert(unauthRegRes.status === 401, 'POST /api/app/register without root token is rejected with 401');
+
+    const regARes = await httpRequest('POST', '/api/app/register', {
+      'content-type': 'application/json',
+      'x-lrd-token': validToken,
+    }, { appId: 'org.test.notes', capabilities: ['storage'] });
+    assert(regARes.status === 200 && regARes.json.token?.startsWith('lrdapp.org.test.notes.'), 'Register org.test.notes with storage-only scope');
+    const appAToken = regARes.json.token;
+
+    const regBRes = await httpRequest('POST', '/api/app/register', {
+      'content-type': 'application/json',
+      'x-lrd-token': validToken,
+    }, { appId: 'org.test.contacts', capabilities: ['contacts'] });
+    assert(regBRes.status === 200 && regBRes.json.token?.startsWith('lrdapp.org.test.contacts.'), 'Register org.test.contacts with contacts-only scope');
+    const appBToken = regBRes.json.token;
+
+    // 17. App token cannot escalate to privileged host endpoints
+    const appExecRes = await httpRequest('POST', '/api/host/exec', {
+      'content-type': 'application/json',
+      'x-lrd-app-id': 'org.test.notes',
+      'x-lrd-app-token': appAToken,
+    }, { cmd: 'uname' });
+    assert(appExecRes.status === 403, 'App token cannot access privileged POST /api/host/exec (403)');
+
+    // 18. App A cannot invoke App B capability (/api/contacts/list or /api/contacts/create)
+    const appAContactRes = await httpRequest('POST', '/api/contacts/create', {
+      'content-type': 'application/json',
+      'x-lrd-app-id': 'org.test.notes',
+      'x-lrd-app-token': appAToken,
+    }, { name: 'Intruder', number: '000' });
+    assert(appAContactRes.status === 403, 'Storage-scoped app token cannot call contacts endpoint (403)');
+
+    // 19. App A cannot impersonate App B or cross-access App B storage
+    const spoofRes = await httpRequest('GET', '/api/storage/list?path=/storage/emulated/0/Apps/org.test.contacts', {
+      'x-lrd-app-id': 'org.test.contacts',
+      'x-lrd-app-token': appAToken,
+    });
+    assert(spoofRes.status === 401, 'Cross-app token impersonation rejected with 401');
+
+    const crossStorageRes = await httpRequest('POST', '/api/storage/create', {
+      'content-type': 'application/json',
+      'x-lrd-app-id': 'org.test.notes',
+      'x-lrd-app-token': appAToken,
+    }, { folderPath: '/storage/emulated/0/Apps/org.test.contacts', name: 'pwn.txt', content: 'x' });
+    assert(crossStorageRes.status === 403, 'App A cannot write into App B storage namespace (403)');
+
+    // 20. App A CAN access its own scoped storage endpoint without global root token
+    const ownStorageRes = await httpRequest('POST', '/api/storage/create', {
+      'content-type': 'application/json',
+      'x-lrd-app-id': 'org.test.notes',
+      'x-lrd-app-token': appAToken,
+    }, { folderPath: '/storage/emulated/0/Apps/org.test.notes', name: 'note.txt', content: 'ok' });
+    assert(ownStorageRes.status === 200 && ownStorageRes.json.success === true, 'App A can write its own scoped storage path without global root token');
+
+    // 21. Step 98: App registering camera/mic/location fails closed by default (403 PERMISSION_DENIED)
+    const regSensRes = await httpRequest('POST', '/api/app/register', {
+      'content-type': 'application/json',
+      'x-lrd-token': validToken,
+    }, { appId: 'org.test.sensorapp', capabilities: ['camera', 'microphone', 'location'] });
+    assert(regSensRes.status === 200 && regSensRes.json.token, 'Register org.test.sensorapp with camera/mic/location scope');
+    const sensHeaders = {
+      'x-lrd-app-id': 'org.test.sensorapp',
+      'x-lrd-app-token': regSensRes.json.token,
+    };
+    const camPromptDenied = await httpRequest('GET', '/api/camera/capture', sensHeaders);
+    assert(camPromptDenied.status === 403 && camPromptDenied.json?.deniedPath === 'runtime_permission_denied', 'Camera fails closed before runtime grant (no black frames)');
+    const locPromptDenied = await httpRequest('GET', '/api/location/current', sensHeaders);
+    assert(locPromptDenied.status === 403 && locPromptDenied.json?.error === 'PERMISSION_DENIED', 'Location fails closed before runtime grant');
+
+    // 22. Step 98: App cannot self-grant runtime permissions via /api/permissions/:appId
+    const selfGrantRes = await httpRequest('POST', '/api/permissions/org.test.sensorapp', {
+      ...sensHeaders,
+      'content-type': 'application/json',
+    }, { permission: 'camera', state: 'granted' });
+    assert(selfGrantRes.status === 403, 'App token cannot grant itself runtime permissions (403)');
+
+    // 23. Step 98: Revoking storage permission immediately blocks App A
+    const revokeStorageRes = await httpRequest('POST', '/api/permissions/org.test.notes', {
+      'content-type': 'application/json',
+      'x-lrd-token': validToken,
+    }, { permission: 'storage', state: 'denied' });
+    assert(revokeStorageRes.status === 200, 'Root revokes storage permission on org.test.notes');
+    const revokedStorageUse = await httpRequest('GET', '/api/storage/list?path=/storage/emulated/0/Apps/org.test.notes', {
+      'x-lrd-app-id': 'org.test.notes',
+      'x-lrd-app-token': appAToken,
+    });
+    assert(revokedStorageUse.status === 403 && revokedStorageUse.json?.error === 'PERMISSION_DENIED', 'Revoked storage permission blocks subsequent access immediately');
+
+    // 24. Step 97: Fresh device contacts/calendar contain zero hardcoded fake names
+    const emptyContacts = await httpRequest('GET', '/api/contacts/list');
+    assert(emptyContacts.status === 200 && Array.isArray(emptyContacts.json?.contacts) && emptyContacts.json.contacts.length === 0, 'Fresh /api/contacts/list returns empty array');
+    const emptyEvents = await httpRequest('GET', '/api/calendar/events');
+    assert(emptyEvents.status === 200 && Array.isArray(emptyEvents.json?.events) && emptyEvents.json.events.length === 0, 'Fresh /api/calendar/events returns empty array');
+
     console.log(`\n========================================`);
     console.log(`ALL AUDIT VERIFICATION TESTS PASSED (${passed}/${total})`);
     console.log(`========================================\n`);
   } finally {
     serverProc.kill();
+    fs.rmSync(TEST_LRD_HOME, { recursive: true, force: true });
   }
 }
 

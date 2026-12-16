@@ -1,0 +1,12 @@
+exit codes: A=0 B=0
+mmdebstrap_version=1.4.3
+keyring_fingerprint=B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8
+file list identical=yes
+15fc4c72f49c86639a383121eec6fbdbcd32ec9d03db915cb3096928295e1a17  /tmp/opencode/baseA/bin/dash
+15fc4c72f49c86639a383121eec6fbdbcd32ec9d03db915cb3096928295e1a17  /tmp/opencode/baseB/bin/dash
+5b006e1995175099f03e2f767ffacfcb2839ee28d481940326687348ce1a09f9  /tmp/opencode/baseA/bin/bash
+5b006e1995175099f03e2f767ffacfcb2839ee28d481940326687348ce1a09f9  /tmp/opencode/baseB/bin/bash
+cd13f7fbf210021d97dab06b6d275b30e9cddbbe6b01713623301714f3108202  /tmp/opencode/baseA/lib/systemd/systemd
+cd13f7fbf210021d97dab06b6d275b30e9cddbbe6b01713623301714f3108202  /tmp/opencode/baseB/lib/systemd/systemd
+37e79c476a2b3feb191fb4af8012363bbde2461fce10418a569bed0765f86e95  /tmp/opencode/baseA/usr/bin/python3.11
+37e79c476a2b3feb191fb4af8012363bbde2461fce10418a569bed0765f86e95  /tmp/opencode/baseB/usr/bin/python3.11

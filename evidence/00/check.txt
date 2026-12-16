@@ -1,0 +1,44 @@
+# Phase 0 — Truth and governance repair: execution evidence
+
+Date: 2026-12-16. Scope: `BARE_METAL_READINESS_PLAN.md` Phase 0 (0.1–0.12).
+All checks reproduced from the repository root. Status strings were NOT edited
+to claim step completion.
+
+## Completed actions
+
+| ID | Action | Evidence |
+|---|---|---|
+| 0.1 | Corrected the false shipped manifest claims: `proprietary_vendor_blobs: 0` -> explicit PRESENT disclosure; `vidofnir` -> SUSPENDED; added per-device status, reproducibility note and readiness statement. Also patched the generator `scripts/package-libremobile-release.sh` so a rebuild cannot reintroduce the lie. | `manifest-fix.txt`, `originals/` |
+| 0.2 | Re-signed the whole release with the pinned Ed25519 key; regenerated `SHA256SUMS.txt`; appended 3 signed transparency entries (seq 7–9) for manifest, checksums and flasher. Transparency chain verifies. | `signing-verify.txt`, `log-verify.txt` |
+| 0.3 | Created `scripts/check-all-steps.sh` (was missing; required by step 100). It loops 01..100 and exits 0 only if all checks pass. | `check-all-steps.txt` |
+| 0.4 | Hardened `scripts/check-step.sh`: requires non-empty evidence, `check.txt` for steps 02+, and executes `scripts/check-step-NN.sh` when present. Regression proven by removing and emptying a check.txt (both rejected). | `checker-regression.txt` |
+| 0.5 | `README.md` now carries a prominent prototype banner; 6 "Production Implemented" cells changed to "See docs/STATUS.md — metal unverified". | `readme-truth.txt` |
+| 0.6 | Added `PrototypeDisclaimerBanner` to `src/App.tsx` with concept-UI disclosure; `npm run build` (tsc + vite) passes. | `ui-badges.txt` |
+| 0.7 | Added `docs/WHAT_THIS_IS.md` and linked it as a warning at the top of `docs/INSTALL.md`. | `positioning.txt` |
+| 0.8 | Refreshed stale `evidence/01/dist.sha256` (37 current artifacts) and `files.txt` (9 image records); all checksums verify. Historical inventory retained, with corrections recorded. | `../01/phase0-refresh.txt`, `../01/phase0-corrections.txt` |
+| 0.9 | Confirmed `scripts/check-step-31.sh` and `check-step-34.sh` both PASS; corrected the stale "vbmeta still has no descriptors (step 31 OPEN)" caveat in `PRODUCTION_TODO.md:258`. | `step31-34-consistency.txt` |
+| 0.10 | Replaced the old, weakly-isolated `dist-release/flash-libremobile.sh` with the hardened `scripts/` version, signed it, and appended it to the transparency log. | `flasher-sync.txt` |
+| 0.11 | Added a readiness disclosure to `docs/BARE_METAL_INSTALLATION.md`: unsigned ISO / Secure Boot off, OVMF-QEMU-only verification, hollow universal ISO, kiosk session. | `x86-iso-disclosure.txt` |
+| 0.12 | Marked `installer/flash-treble-device.sh` as `BLOCKED:payload` (no system.img shipped; builder makes config only) and made the missing-image exit message honest. | `treble-script.txt` |
+
+## Phase 0 exit criterion
+
+"No shipped artifact or top-level doc contradicts docs/STATUS.md." — MET for
+the artifacts and documents edited here. Note that `check-all-steps.sh` is
+expected to FAIL at this point: 42 of 100 steps are still open/blocked and
+no hardware gate has been passed. A passing `check-all-steps.sh` is the step-100
+acceptance condition, not a Phase 0 condition.
+
+## Verification run in this environment
+
+- `npm run build` (tsc + vite): PASS after the UI banner change.
+- `./os/audit/lrd-lint --strict`: 7 pass / 12 warn / 0 fail (exit 0).
+- `npm test`: FAILS in this environment at `scripts/check-step-68.sh`
+  (`ECONNREFUSED 127.0.0.1:3968`). That checker expects a live bridge server;
+  this is an environment dependency, not a regression from Phase 0 edits.
+  Do not record step 99 as re-verified from this run.
+
+## Out of scope / still blocked
+
+Phase 1 onward requires physical hardware, firmware backups, a cross-toolchain
+and lab CI. See `BARE_METAL_READINESS_PLAN.md` Phases 1–8.

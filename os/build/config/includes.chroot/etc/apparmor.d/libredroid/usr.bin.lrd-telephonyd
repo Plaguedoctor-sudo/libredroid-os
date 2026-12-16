@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AppArmor profile for lrd-telephonyd (modem / telephony daemon)
+#include <tunables/global>
+
+profile lrd-telephonyd /usr/bin/lrd-telephonyd flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/dbus-strict>
+
+  dbus (send) bus=system interface="org.freedesktop.ModemManager1*",
+
+  /dev/ttyUSB[0-9]* rw,
+  /dev/ttyACM[0-9]* rw,
+  /dev/modem rw,
+
+  /run/libredroid/telephony.sock rw,
+  /var/lib/libredroid/telephony/** rw,
+  /etc/libredroid/telephony/** r,
+  owner /run/libredroid/ r,
+
+  network inet  stream,
+  /run/systemd/journal/socket w,
+
+  deny capability sys_admin,
+  deny capability sys_rawio,
+  deny ptrace,
+}

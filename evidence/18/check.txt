@@ -1,0 +1,10 @@
+--- tar metadata sample ---
+drwxrwxr-x 0/0               0 2023-11-14 18:13 OP5DA6L1/
+-rw-rw-r-- 0/0             644 2023-11-14 18:13 OP5DA6L1/SHA256SUMS
+-rw-rw-r-- 0/0        67108864 2023-11-14 18:13 OP5DA6L1/boot.img
+-rwxr-xr-x 0/0           12569 2023-11-14 18:13 OP5DA6L1/flash.sh
+-rw-rw-r-- 0/0             576 2023-11-14 18:13 OP5DA6L1/profile.env
+-rw-rw-r-- 0/0      2147483648 2023-11-14 18:13 OP5DA6L1/rootfs.img
+--- host metadata leaks ---
+--- count ---
+0

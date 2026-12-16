@@ -1,8 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   User, Search, Plus, Edit2, Trash2, Phone, Mail, X,
-  Users, Cloud, Lock, ChevronRight, Check, ArrowLeft
+  Users, Cloud, Lock, ChevronRight, Check, ArrowLeft, Settings
 } from 'lucide-react';
+import {
+  fetchContactsList,
+  createBridgeContact,
+  updateBridgeContact,
+  deleteBridgeContact,
+  fetchPimConfig,
+  savePimConfig,
+  syncCardDav,
+} from '../../services/hardwareBridgeClient';
 
 interface Contact {
   id: string;
@@ -17,22 +26,12 @@ interface Props {
   onClose: () => void;
 }
 
-// @mock
-const INITIAL_CONTACTS: Contact[] = [
-  { id: '1', name: 'Alice Moreau', phone: '+33 6 12 34 56 78', email: 'alice@proton.me', group: 'Friends' },
-  { id: '2', name: 'Bob Nguyen', phone: '+84 90 123 4567', email: 'bob@tutanota.com', group: 'Work' },
-  { id: '3', name: 'Carol Smith', phone: '+1 415 555 0192', email: 'carol@librem.one', group: 'Family' },
-  { id: '4', name: 'David Patel', phone: '+91 98765 43210', email: 'david@proton.me', group: 'Work' },
-  { id: '5', name: 'Eva Lindström', phone: '+46 70 123 45 67', email: 'eva@tutanota.com', group: 'Friends' },
-];
-
-// @mock
 const GROUPS = ['All', 'Friends', 'Family', 'Work', 'Other'];
 
 const EMPTY_CONTACT: Omit<Contact, 'id'> = { name: '', phone: '', email: '', group: 'Other' };
 
 export const ContactsApp: React.FC<Props> = ({ onClose }) => {
-  const [contacts, setContacts] = useState<Contact[]>(INITIAL_CONTACTS); // @mock
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [search, setSearch] = useState('');
   const [activeGroup, setActiveGroup] = useState('All');
   const [view, setView] = useState<'list' | 'detail' | 'edit'>('list');
@@ -40,6 +39,33 @@ export const ContactsApp: React.FC<Props> = ({ onClose }) => {
   const [form, setForm] = useState<Omit<Contact, 'id'>>(EMPTY_CONTACT);
   const [syncing, setSyncing] = useState(false);
   const [syncDone, setSyncDone] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [showDavConfig, setShowDavConfig] = useState(false);
+  const [carddavUrl, setCarddavUrl] = useState('');
+  const [davUser, setDavUser] = useState('');
+  const [davPass, setDavPass] = useState('');
+
+  useEffect(() => {
+    fetchContactsList()
+      .then((d) => {
+        if (Array.isArray(d.contacts)) {
+          setContacts(d.contacts.map((c: any) => ({
+            id: String(c.id || c.uid),
+            name: c.name || '',
+            phone: c.phone || c.number || '',
+            email: c.email || '',
+            group: c.group || 'Other',
+          })));
+        }
+      })
+      .catch(() => {});
+    fetchPimConfig()
+      .then((cfg) => {
+        if (cfg.carddavUrl) setCarddavUrl(cfg.carddavUrl);
+        if (cfg.username) setDavUser(cfg.username);
+      })
+      .catch(() => {});
+  }, []);
 
   const filtered = useMemo(() => {
     return contacts.filter(c => {
@@ -61,31 +87,69 @@ export const ContactsApp: React.FC<Props> = ({ onClose }) => {
     setView('edit');
   };
 
-  const saveContact = () => {
+  const saveContact = async () => {
     if (!form.name.trim()) return;
-    if (selected) {
-      setContacts(cs => cs.map(c => c.id === selected.id ? { ...c, ...form } : c));
-      setSelected({ ...selected, ...form });
-    } else {
-      const newC: Contact = { ...form, id: Date.now().toString() };
-      setContacts(cs => [...cs, newC]);
+    try {
+      if (selected) {
+        const updated = await updateBridgeContact(selected.id, form);
+        const item = { ...selected, ...form, id: updated.id || selected.id };
+        setContacts(cs => cs.map(c => c.id === selected.id ? item : c));
+        setSelected(item);
+      } else {
+        const created = await createBridgeContact(form);
+        const newC: Contact = { ...form, id: created.id || Date.now().toString() };
+        setContacts(cs => [...cs, newC]);
+      }
+      setView(selected ? 'detail' : 'list');
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to save contact');
     }
-    setView(selected ? 'detail' : 'list');
   };
 
-  const deleteContact = (id: string) => {
-    setContacts(cs => cs.filter(c => c.id !== id));
-    setView('list');
-    setSelected(null);
+  const deleteContact = async (id: string) => {
+    try {
+      await deleteBridgeContact(id);
+      setContacts(cs => cs.filter(c => c.id !== id));
+      setView('list');
+      setSelected(null);
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to delete contact');
+    }
   };
 
   const handleSync = async () => {
     setSyncing(true);
     setSyncDone(false);
-    await new Promise(r => setTimeout(r, 1800)); // @mock simulated Nextcloud CardDAV sync
-    setSyncing(false);
-    setSyncDone(true);
-    setTimeout(() => setSyncDone(false), 3000);
+    setSyncError(null);
+    try {
+      const res = await syncCardDav();
+      if (Array.isArray(res.contacts)) {
+        setContacts(res.contacts.map((c: any) => ({
+          id: String(c.id || c.uid),
+          name: c.name || '',
+          phone: c.phone || c.number || '',
+          email: c.email || '',
+          group: c.group || 'Other',
+        })));
+      }
+      setSyncDone(true);
+      setTimeout(() => setSyncDone(false), 3000);
+    } catch (e: any) {
+      setSyncError(e?.message || 'CardDAV sync failed');
+      setShowDavConfig(true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const saveDavSettings = async () => {
+    setSyncError(null);
+    try {
+      await savePimConfig({ carddavUrl, username: davUser, password: davPass || undefined });
+      setShowDavConfig(false);
+    } catch (e: any) {
+      setSyncError(e?.message || 'Failed to save CardDAV config');
+    }
   };
 
   const avatarColor = (name: string) => {
@@ -109,6 +173,13 @@ export const ContactsApp: React.FC<Props> = ({ onClose }) => {
         {view === 'list' && (
           <>
             <button
+              onClick={() => setShowDavConfig(v => !v)}
+              title="CardDAV Server Settings"
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors"
+            >
+              <Settings size={14} />
+            </button>
+            <button
               onClick={handleSync}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 syncDone ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-300 hover:text-white'
@@ -121,7 +192,7 @@ export const ContactsApp: React.FC<Props> = ({ onClose }) => {
               ) : (
                 <Cloud size={13} />
               )}
-              {syncing ? 'Syncing…' : syncDone ? 'Synced' : 'Nextcloud Sync'}
+              {syncing ? 'Syncing…' : syncDone ? 'Synced' : 'CardDAV Sync'}
             </button>
             <button
               onClick={() => openEdit()}
@@ -150,11 +221,46 @@ export const ContactsApp: React.FC<Props> = ({ onClose }) => {
         )}
       </div>
 
-      {/* E2E Sync Banner */}
+      {/* CardDAV Sync Banner & Optional Server Form */}
       <div className="flex items-center gap-2 px-4 py-2 bg-purple-900/20 border-b border-purple-800/30 shrink-0">
         <Lock size={11} className="text-purple-400" />
-        <span className="text-[10px] text-purple-300 font-medium">E2E encrypted · CardDAV sync via Nextcloud · No Google</span>
+        <span className="text-[10px] text-purple-300 font-medium">
+          CardDAV address book · {carddavUrl ? carddavUrl : 'Configure server URL to sync'}
+        </span>
       </div>
+      {syncError && (
+        <div className="px-4 py-1.5 bg-rose-950/60 border-b border-rose-800/40 text-[11px] text-rose-300 shrink-0">
+          {syncError}
+        </div>
+      )}
+      {showDavConfig && view === 'list' && (
+        <div className="p-3 bg-neutral-950 border-b border-neutral-800 space-y-2 shrink-0 text-xs">
+          <input
+            className="w-full px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+            placeholder="CardDAV URL (e.g. https://cloud.example/remote.php/dav/addressbooks/users/me/contacts/)"
+            value={carddavUrl}
+            onChange={e => setCarddavUrl(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <input
+              className="flex-1 px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+              placeholder="Username"
+              value={davUser}
+              onChange={e => setDavUser(e.target.value)}
+            />
+            <input
+              type="password"
+              className="flex-1 px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-white"
+              placeholder="App Password"
+              value={davPass}
+              onChange={e => setDavPass(e.target.value)}
+            />
+            <button onClick={saveDavSettings} className="px-3 py-1.5 rounded-xl bg-purple-600 text-white font-semibold">
+              Save
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* List View */}
       {view === 'list' && (

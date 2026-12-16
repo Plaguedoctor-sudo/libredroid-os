@@ -45,25 +45,44 @@ if [ ${#MISSING[@]} -gt 0 ]; then
 fi
 echo -e "${GREEN}✔ All host build tools present.${NC}"
 
+# An arm64 image must contain arm64 ELF binaries. Host gcc would silently
+# produce x86-64 executables, so require an explicit cross toolchain.
+CROSS_HOST="${CROSS_HOST:-aarch64-linux-gnu}"
+CC="${CROSS_HOST}-gcc"
+if ! command -v "$CC" >/dev/null 2>&1; then
+    echo -e "${RED}[ERROR] ${CC} not found. Refusing to put x86-64 binaries in an arm64 image.${NC}"
+    echo "Install via: sudo apt install gcc-aarch64-linux-gnu"
+    exit 1
+fi
+echo -e "${GREEN}✔ ARM64 cross-compiler: ${CC}${NC}"
+
 # 2. Build Mobile Native Daemons
 echo -e "\n${CYAN}[2/5] Compiling LibreDroid mobile hardware daemons...${NC}"
 echo "  -> Compiling lrd-telephonyd (Cellular RIL / SIM / SMS / VoLTE daemon)..."
-gcc -O2 -Wall "${SCRIPT_DIR}/telephony/lrd-telephonyd.c" -o "${SCRIPT_DIR}/telephony/lrd-telephonyd" -lpthread
+"$CC" -O2 -Wall "${SCRIPT_DIR}/telephony/lrd-telephonyd.c" -o "${SCRIPT_DIR}/telephony/lrd-telephonyd" -lpthread
 
 echo "  -> Compiling lrd-telephony (CLI controller)..."
-gcc -O2 -Wall "${SCRIPT_DIR}/telephony/lrd-telephony.c" -o "${SCRIPT_DIR}/telephony/lrd-telephony"
+"$CC" -O2 -Wall "${SCRIPT_DIR}/telephony/lrd-telephony.c" -o "${SCRIPT_DIR}/telephony/lrd-telephony"
 
 echo "  -> Compiling lrd-sensord (Linux IIO accelerometer / proximity / ALS daemon)..."
-gcc -O2 -Wall "${SCRIPT_DIR}/sensors/lrd-sensord.c" -o "${SCRIPT_DIR}/sensors/lrd-sensord" -lpthread -lm
+"$CC" -O2 -Wall "${SCRIPT_DIR}/sensors/lrd-sensord.c" -o "${SCRIPT_DIR}/sensors/lrd-sensord" -lpthread -lm
 
 echo "  -> Compiling lrd-wakelockd (Android pouch-cell wakelock governor)..."
-gcc -O2 -Wall "${SCRIPT_DIR}/power/lrd-wakelockd.c" -o "${SCRIPT_DIR}/power/lrd-wakelockd" -lpthread
+"$CC" -O2 -Wall "${SCRIPT_DIR}/power/lrd-wakelockd.c" -o "${SCRIPT_DIR}/power/lrd-wakelockd" -lpthread
 
-echo -e "${GREEN}✔ Hardware daemons ready.${NC}"
+for path in \
+    "${SCRIPT_DIR}/telephony/lrd-telephonyd" \
+    "${SCRIPT_DIR}/telephony/lrd-telephony" \
+    "${SCRIPT_DIR}/sensors/lrd-sensord" \
+    "${SCRIPT_DIR}/power/lrd-wakelockd"; do
+    file "$path" | grep -q 'aarch64' || \
+        { echo -e "${RED}[ERROR] $(basename "$path") is not ARM64.${NC}"; exit 1; }
+done
+echo -e "${GREEN}✔ ARM64 hardware daemons ready.${NC}"
 
 # 3. Build Responsive Touch Web Shell
 echo -e "\n${CYAN}[3/5] Building responsive touch web shell...${NC}"
-cd "$REPO_ROOT"
+cd "$REPO_ROOT" || exit 1
 if [ ! -f "dist/index.html" ]; then
     echo "  Running 'npm run build'..."
     npm run build
@@ -90,7 +109,7 @@ fi
 
 # 5. Generate Checksums and Verification Metadata
 echo -e "\n${CYAN}[5/5] Generating cryptographic hashes and metadata...${NC}"
-cd "$OUTPUT_DIR"
+cd "$OUTPUT_DIR" || exit 1
 sha256sum "$(basename "$TARGET_IMG")" > "$(basename "$TARGET_IMG").sha256"
 
 cat << EOF > "${OUTPUT_DIR}/build-metadata.json"

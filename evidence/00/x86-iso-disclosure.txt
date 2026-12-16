@@ -1,0 +1,13 @@
+# Phase 0.11 x86 ISO disclosure
+$ grep -n "unsigned\|Installer Ready\|Secure Boot" docs/BARE_METAL_INSTALLATION.md
+7:> - "Installer Ready" below means **verified in OVMF QEMU only**; no bare-metal
+9:> - The v0.1 live ISO is **unsigned**; Secure Boot must be disabled. Do not
+10:>   describe this as Secure Boot capable.
+26:| **x86_64** | UEFI (GPT GRUB / systemd-boot) | Laptops, Desktops, Appliances, Workstations | **Installer Ready (verified via OVMF QEMU; metal hardware pending)** |
+68:1. **Disable Secure Boot**: The v0.1 live ISO is currently unsigned. Secure Boot must be disabled in target UEFI settings.
+
+$ grep -n "hollow" docs/BARE_METAL_INSTALLATION.md BARE_METAL_READINESS_PLAN.md
+docs/BARE_METAL_INSTALLATION.md:12:>   The root-level dev-stage ISO has a ~1 MB squashfs and is a hollow
+BARE_METAL_READINESS_PLAN.md:13:The root-level dev-stage ISO has a ~1 MB squashfs and is a
+BARE_METAL_READINESS_PLAN.md:14:hollow dev-stage build — `installer/build-iso.sh:35` itself says it is NOT
+BARE_METAL_READINESS_PLAN.md:149:- Boot `dist/libredroid-x86_64-0.1.0.iso` (the real 1.5 GB live ISO) on real hardware and capture the kernel log. Ignore the root-level dev-stage ISO — its squashfs is ~1 MB and it is not bare-metal bootable.

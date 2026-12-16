@@ -1,0 +1,24 @@
+--- host vs container artifacts ---
+DIFF libremobile-1.0-rc-OP5DA6L1.tar.xz A=b6eebea16f2963ffd5c2e9a6184a7a14c3592974c0a50d86a4e71977b63c1e92 B=0b36e91401b576a5d750998e18d821186cd271fc053be02a69cebcb63432f687
+DIFF libremobile-1.0-rc-vidofnir.tar.xz A=a4f352f4e364e5657d4cfc5a931db25b58e2b6a3bde68d65a1cec68c70ffad4f B=79818f12ff2fc968b80634fced357949e61481d7d78f5e5db21e3075728bff84
+DIFF boot-OP5DA6L1-libremobile.img A=3c7b2c6553967fcb37113bf69e727ad9c8508ae074c118f9dadc4fc66bceaf1d B=8a7ff1e31b24ca97d7f49344c806e4821d6597fe0e4b6dd65b7e4f2a7b1612a1
+MATCH vendor_boot-OP5DA6L1-libremobile.img 44950045010a7aa1ef272a3096537700adb73ad40c9db796173678090f1c66df
+DIFF boot-vidofnir-libremobile.img A=5e79ab899132e60336df8bda8843c24543d390c164f846bdea4013c9d1be4b9b B=380fdca88614db4d00383aa3c9254fb1577c1fa85d2fc8e764f38dd5367c5d6a
+MATCH vendor_boot-vidofnir-libremobile.img 5db64d60c31d1e07357c08c90f3e5daf08b106ff3844edba127fd81f81e8d5a2
+DIFF libremobile-arm64-generic.img A=eba1637f2eb452b35d4b90b691eb4b6ae0292a36361aa1c2dc86ac182dd8926b B=d0205a8e78c1a9e5022dcaa6425a938fe381e5bbdf23800f4679b0718787e0b3
+DIFF libremobile-arm64-generic.verity.img A=d4dd2f5a99264373261c951e95a2ae455dee6b4ddcc7ffebd2ecab6d309d04d8 B=13112f03c61cde0d98828d61d3ea75ce9babc410bbd85478884593787d6acac3
+DIFF verity-table.json A=8283cbe1f2dca8be1f8ae556dde059a33101ff5b7c6762c7860c5b2628632c45 B=dba18f1ace686e997d51aaa9efab0e91cd682ddf13059ac0161f4a207146489c
+DIFF SHA256SUMS.txt A=22c093e445183d0a11f9d36235e599a20c31d3e74a958d5706ee880bf4e7dd7c B=1b3936c236b850254265ff8bfbb63ef8404e2a2c2287c15ee0100cd1cf9bf0fa
+--- manifest tool differences ---
+--- dist-release/release-manifest.json	2026-11-29 16:06:55.826221265 -0400
++++ /tmp/opencode/releaseContainer/release-manifest.json	2026-11-29 16:17:24.280721637 -0400
+-  "rootfs_root_hash": "4a192da35076beae241b3c804b818a72941706a52effd091c3a20c272595f51e",
++  "rootfs_root_hash": "b1ad1818e522b46d4d574b3973f7d4bc619574bef69dd1edb88133f5c7e7f388",
+-    "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
++    "gcc": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
+-    "veritysetup": "veritysetup 2.7.0 flags: UDEV BLKID KEYRING FIPS KERNEL_CAPI HW_OPAL ",
+-    "xz": "xz (XZ Utils) 5.4.5",
++    "veritysetup": "veritysetup 2.6.1 flags: UDEV BLKID KEYRING KERNEL_CAPI ",
++    "xz": "xz (XZ Utils) 5.4.1",
+-    "python3": "Python 3.12.3"
++    "python3": "Python 3.11.2"

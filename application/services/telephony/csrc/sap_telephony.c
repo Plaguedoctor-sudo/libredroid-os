@@ -22,12 +22,23 @@ bool sap_telephony_is_emergency(const char* phone_number) {
     return false;
 }
 
+static bool sap_telephony_sim_enabled(void) {
+    const char* sim = getenv("LRD_SIMULATE");
+    const char* tel_sim = getenv("LRD_TELEPHONY_SIMULATE");
+    return (sim && strcmp(sim, "1") == 0) || (tel_sim && strcmp(tel_sim, "1") == 0);
+}
+
 int sap_telephony_init(SapTelephony* tel, const char* modem_device, const char* sock_path) {
     if (!tel) return -1;
     memset(tel, 0, sizeof(SapTelephony));
 
     const char* dev = modem_device ? modem_device : "/dev/ttyUSB2"; // Quectel EG25-G AT port
     strncpy(tel->modem_device, dev, sizeof(tel->modem_device) - 1);
+    if (access(dev, F_OK) != 0 && !sap_telephony_sim_enabled()) {
+        tel->server_fd = -1;
+        tel->is_radio_powered = false;
+        return -4; // No physical modem hardware; refuse simulated carrier without LRD_SIMULATE=1
+    }
     strncpy(tel->carrier_name, "Sovereign Mobile FOSS", sizeof(tel->carrier_name) - 1);
 
     tel->radio_tech = RADIO_TECH_LTE_VOLTE;
@@ -58,6 +69,9 @@ int sap_telephony_init(SapTelephony* tel, const char* modem_device, const char* 
 
 int sap_telephony_dial(SapTelephony* tel, const char* phone_number) {
     if (!tel || !phone_number || strlen(phone_number) == 0) return -1;
+    if (access(tel->modem_device, F_OK) != 0 && !sap_telephony_sim_enabled()) {
+        return -4;
+    }
 
     bool emergency = sap_telephony_is_emergency(phone_number);
 
@@ -104,6 +118,7 @@ int sap_telephony_hangup(SapTelephony* tel) {
 
 int sap_telephony_send_sms(SapTelephony* tel, const char* recipient, const char* body) {
     if (!tel || !recipient || !body) return -1;
+    if (access(tel->modem_device, F_OK) != 0 && !sap_telephony_sim_enabled()) return -4;
     if (tel->is_airplane_mode || !tel->is_radio_powered) return -2;
 
     if (tel->sms_count < MAX_SMS_HISTORY) {

@@ -1,0 +1,10 @@
+--- canonical source ---
+Artifacts in dist-release/ replaced with pinned-container build (localhost/lrd-repro-tools3:latest).
+Host-toolchain build differed from container build; see check.txt. Two container builds matched all 11 artifacts.
+--- canonical hashes ---
+0b36e91401b576a5d750998e18d821186cd271fc053be02a69cebcb63432f687  dist-release/libremobile-1.0-rc-OP5DA6L1.tar.xz
+79818f12ff2fc968b80634fced357949e61481d7d78f5e5db21e3075728bff84  dist-release/libremobile-1.0-rc-vidofnir.tar.xz
+8a7ff1e31b24ca97d7f49344c806e4821d6597fe0e4b6dd65b7e4f2a7b1612a1  dist-release/boot-OP5DA6L1-libremobile.img
+380fdca88614db4d00383aa3c9254fb1577c1fa85d2fc8e764f38dd5367c5d6a  dist-release/boot-vidofnir-libremobile.img
+44950045010a7aa1ef272a3096537700adb73ad40c9db796173678090f1c66df  dist-release/vendor_boot-OP5DA6L1-libremobile.img
+5db64d60c31d1e07357c08c90f3e5daf08b106ff3844edba127fd81f81e8d5a2  dist-release/vendor_boot-vidofnir-libremobile.img

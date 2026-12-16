@@ -38,7 +38,6 @@ RUN_DIR="${LRD_RUN_DIR:-/run}"
 mkdir -p "$RUN_DIR/lrd" "$RUN_DIR/libredroid" 2>/dev/null || true
 
 if [ -z "$meta" ] || [ ! -f "$meta" ]; then
-  # If metadata file is not found, generate baseline verification status
   out='{"verified":false,"slot":"'"$slot"'","reason":"no_verity_metadata","at":"'"$(date -Is 2>/dev/null || date -u)"'"}'
   echo "$out" > "$RUN_DIR/lrd/verity.json" 2>/dev/null || true
   echo "$out" > "$RUN_DIR/libredroid/verity.json" 2>/dev/null || true
@@ -49,33 +48,78 @@ if [ -z "$meta" ] || [ ! -f "$meta" ]; then
   exit 1
 fi
 
-# Verify signature if key exists
-pubkey="${LRD_VERITY_KEY:-/etc/lrd/keys/verity.pub.pem}"
-if [ -f "$pubkey" ] && [ -f "${meta}.sig" ]; then
-  if ! openssl dgst -sha256 -verify "$pubkey" -signature "${meta}.sig" "$meta" >/dev/null 2>&1; then
-    echo "lrd-verity-check: cryptographic signature verification failed!" >&2
-    exit 2
+verify_rsa_sig() {
+  local key="$1" sig="$2" file="$3" bits expected actual
+  [ -f "$key" ] && [ -f "$sig" ] && [ -f "$file" ] || return 1
+  bits="$(openssl pkey -pubin -in "$key" -text -noout 2>/dev/null | sed -n 's/.*(\([0-9]*\) bit).*/\1/p' | head -1)"
+  if [ -n "$bits" ] && [ "$bits" -gt 0 ] 2>/dev/null; then
+    expected=$(( bits / 8 ))
+    actual="$(wc -c < "$sig" | tr -d ' ')"
+    [ "$actual" = "$expected" ] || return 1
   fi
+  openssl dgst -sha256 -verify "$key" -signature "$sig" "$file" >/dev/null 2>&1
+}
+
+pubkey="${LRD_VERITY_KEY:-/etc/lrd/keys/verity.pub.pem}"
+if [ ! -f "$pubkey" ] || [ ! -f "${meta}.sig" ]; then
+  echo "lrd-verity-check: missing pinned verity key or signature (${meta}.sig)!" >&2
+  exit 2
+fi
+if ! verify_rsa_sig "$pubkey" "${meta}.sig" "$meta"; then
+  echo "lrd-verity-check: cryptographic signature verification failed!" >&2
+  exit 2
 fi
 
 rh="$(jq -r '.rootHash // ""' "$meta" 2>/dev/null || echo "")"
-tier="$(jq -r '.tier // 0' "$meta" 2>/dev/null || echo 0)"
+tier="$(jq -r '.tier // 2' "$meta" 2>/dev/null || echo 2)"
 build="$(jq -r '.buildId // "unknown"' "$meta" 2>/dev/null || echo "unknown")"
-new_counter="$(jq -r '.monotonicCounter // 0' "$meta" 2>/dev/null || echo 0)"
+new_counter="$(jq -r '.rollbackIndex // 0' "$meta" 2>/dev/null || echo 0)"
 at="$(date -Is 2>/dev/null || date -u)"
 
-# Anti-Rollback Check
-counter_store="${LRD_ROLLBACK_STORE:-/var/lib/lrd/rollback_counter}"
-if [ -f "$counter_store" ]; then
-  cur_counter="$(cat "$counter_store" 2>/dev/null || echo 0)"
-  if [ "$new_counter" -lt "$cur_counter" ]; then
-    echo "lrd-verity-check: REJECTED! Rollback attack detected: build counter $new_counter < registered counter $cur_counter" >&2
-    exit 3
+# Anti-Rollback Check using immutable AVB/cmdline/RPMB floor + unified rollbackIndex
+cmdline_file="${LRD_CMDLINE:-/proc/cmdline}"
+imm_floor=0
+for x in \
+  "$(tr ' ' '\n' < "$cmdline_file" 2>/dev/null | sed -n -e 's/^lrd\.rollback_index=//p' -e 's/^androidboot\.vbmeta\.rollback_index=//p' | sort -n | tail -1 || true)" \
+  "$( [ -n "${LRD_RPMB_COUNTER:-}" ] && [ -r "${LRD_RPMB_COUNTER}" ] && tr -dc '0-9' < "${LRD_RPMB_COUNTER}" || echo 0 )"; do
+  if [[ "${x:-}" =~ ^[0-9]+$ ]] && [ "$x" -gt "$imm_floor" ]; then
+    imm_floor="$x"
+  fi
+done
+avb_img="${LRD_VBMETA_IMG:-}"
+[ -z "$avb_img" ] && [ -r "/dev/block/by-name/vbmeta_${slot}" ] && avb_img="/dev/block/by-name/vbmeta_${slot}"
+[ -z "$avb_img" ] && [ -r "/dev/block/by-name/vbmeta" ] && avb_img="/dev/block/by-name/vbmeta"
+if [ -n "$avb_img" ] && [ -r "$avb_img" ]; then
+  avb_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../android/avb/avbtool.py"
+  if command -v avbtool >/dev/null 2>&1; then
+    avb_idx="$(avbtool info_image --image "$avb_img" 2>/dev/null | sed -n 's/^[[:space:]]*Rollback Index:[[:space:]]*//p' | head -1 || true)"
+  elif [ -f "$avb_script" ]; then
+    avb_idx="$(python3 "$avb_script" info_image --image "$avb_img" 2>/dev/null | sed -n 's/^[[:space:]]*Rollback Index:[[:space:]]*//p' | head -1 || true)"
+  else
+    avb_idx=""
+  fi
+  if [[ "${avb_idx:-}" =~ ^[0-9]+$ ]] && [ "$avb_idx" -gt "$imm_floor" ]; then
+    imm_floor="$avb_idx"
   fi
 fi
 
-# Update rollback counter on valid verification
-if [ "$new_counter" -gt 0 ]; then
+counter_store="${LRD_ROLLBACK_STORE:-/var/lib/lrd/rollback_counter}"
+cur_counter=0
+if [ -f "$counter_store" ]; then
+  cur_counter="$(cat "$counter_store" 2>/dev/null || echo 0)"
+  [[ "$cur_counter" =~ ^[0-9]+$ ]] || cur_counter=0
+  if [ "$imm_floor" -gt 0 ] && [ "$cur_counter" -lt "$imm_floor" ]; then
+    echo "lrd-verity-check: REJECTED! Writable counter ($cur_counter) tampered below immutable floor ($imm_floor)" >&2
+    exit 3
+  fi
+fi
+effective_floor=$(( cur_counter > imm_floor ? cur_counter : imm_floor ))
+if [ "$new_counter" -lt "$effective_floor" ]; then
+  echo "lrd-verity-check: REJECTED! Rollback attack detected: rollbackIndex $new_counter < floor $effective_floor" >&2
+  exit 3
+fi
+
+if [ "$new_counter" -gt 0 ] && [ "$new_counter" -ge "$effective_floor" ]; then
   mkdir -p "$(dirname "$counter_store")"
   echo "$new_counter" > "$counter_store"
 fi
@@ -83,7 +127,7 @@ fi
 status_json="$(jq -nc --arg slot "$slot" --arg rh "$rh" \
    --arg tier "$tier" --arg build "$build" --arg at "$at" \
    --arg counter "$new_counter" \
-   '{"verified":true, "slot":$slot, "rootHash":$rh, "tier":($tier|tonumber), "buildId":$build, "monotonicCounter":($counter|tonumber), "at":$at}')"
+   '{"verified":true, "slot":$slot, "rootHash":$rh, "tier":($tier|tonumber), "buildId":$build, "rollbackIndex":($counter|tonumber), "at":$at}')"
 
 echo "$status_json" > "$RUN_DIR/lrd/verity.json" 2>/dev/null || true
 echo "$status_json" > "$RUN_DIR/libredroid/verity.json" 2>/dev/null || true

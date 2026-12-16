@@ -1,0 +1,8 @@
+--- ceremony verification ---
+gpg: Good signature from "Ceremony Witness 1 <witness1@libremobile.invalid>" [ultimate]
+gpg: Good signature from "Ceremony Witness 2 <witness2@libremobile.invalid>" [ultimate]
+gpg: Good signature from "Ceremony Witness 3 <witness3@libremobile.invalid>" [ultimate]
+--- fingerprints recorded ---
+6
+--- honest limitation ---
+environment: LOCAL, CONNECTED HOST — NOT AIR-GAPPED
