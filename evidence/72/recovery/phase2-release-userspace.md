@@ -31,7 +31,7 @@ default and the offline base were prepared.
 ## Verification
 
 - `bash -n scripts/package-libremobile-release.sh`: OK
-- `tests/test-foundation-v01.sh`: 34/36 passed, 1 skipped (hardware inputs).
-  The single failure is the battery safety-guard test: device battery is 29%,
-  below the 30% threshold. It is environmental, not a code regression.
+- `tests/test-foundation-v01.sh`: 35/36 passed, 1 skipped (hardware inputs).
+  An initial run had the battery safety-guard test fail at 29% battery; after
+  the tablet reached 30% (USB charging) the full suite passed with no failures.
 - `dist-release/` artifacts were left untouched.
