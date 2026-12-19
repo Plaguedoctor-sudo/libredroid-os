@@ -17,12 +17,36 @@ OUT_RELEASE="${1:-${REPO_ROOT}/dist-release}"
 say() { echo -e "\033[1;36m::\033[0m $*"; }
 ok()  { echo -e "\033[1;32m✔\033[0m $*"; }
 die() { echo -e "\033[1;31mxx\033[0m $*" >&2; exit 1; }
+warn() { echo -e "\033[1;33m!!\033[0m $*" >&2; }
 
 echo "======================================================================"
 echo "   LibreMobile OS Master Release Packaging Pipeline (1.0-RC)          "
 echo "======================================================================"
 
 mkdir -p "$OUT_RELEASE"
+
+# 0. ENFORCE a complete, locally resolved stock firmware set BEFORE packaging.
+#    A release that cannot name/verify init_boot, dtbo, vbmeta_system/vendor,
+#    system/vendor/odm, metadata or misc is NOT flashable and must not be built.
+RESOLVER="${REPO_ROOT}/halium-vidofnir/firmware_sources.py"
+[ -f "$RESOLVER" ] || die "Missing firmware resolver: $RESOLVER"
+for dev in vidofnir OP5DA6L1; do
+    say "Enforcing complete stock firmware set for ${dev}..."
+    python3 "$RESOLVER" "$dev" --check || die \
+        "Stock firmware for ${dev} is incomplete (see resolver output). A full restore set is required at packaging time; vendor firmware is never committed."
+done
+ok "Full stock restore set resolved for both targets."
+
+# Rollback index: read the stock value instead of assuming 1. Raising it is
+# irreversible, so require an explicit acknowledgement (see POST_MORTEM #7).
+STOCK_VBMETA=$(python3 "$RESOLVER" OP5DA6L1 --part vbmeta)
+STOCK_RB=$(python3 "${REPO_ROOT}/android/avb/avbtool.py" print_image --image "$STOCK_VBMETA" 2>/dev/null | awk -F': *' '/^Rollback Index:/{print $2; exit}')
+LRD_RB="${LRD_ROLLBACK_INDEX:-1}"
+if [ -n "$STOCK_RB" ] && [[ "$STOCK_RB" =~ ^[0-9]+$ ]] && [ "$LRD_RB" -gt "$STOCK_RB" ] && [ "${LRD_ACK_ROLLBACK_RAISE:-0}" != "1" ]; then
+    die "Requested AVB rollback index $LRD_RB exceeds stock $STOCK_RB. Raising it is irreversible; set LRD_ACK_ROLLBACK_RAISE=1 only after understanding the risk."
+fi
+[ -n "$STOCK_RB" ] && warn "Stock AVB rollback index is $STOCK_RB; release index is $LRD_RB (signed != verified boot)."
+
 TMP_STAGE="/tmp/lrd_release_stage_$$"
 mkdir -p "$TMP_STAGE"
 trap 'rm -rf "$TMP_STAGE"' EXIT
@@ -47,8 +71,19 @@ ok "Generated signed vbmeta with boot/vendor_boot hash descriptors (vidofnir)."
 
 # 2. Build Reproducible Generic Rootfs
 say "[2/5] Building bit-for-bit reproducible ARM64 generic rootfs..."
-if [ "${FAST_STAGE:-0}" -ne 1 ] && [ -z "${LRD_BASE_ROOTFS:-}" ] && [ -d "${REPO_ROOT}/build/arm64-base" ]; then
-    export LRD_BASE_ROOTFS="${REPO_ROOT}/build/arm64-base"
+# Prefer a REAL arm64 userspace over the legacy minimal base. The staged tree
+# has compositor/IME but no Python; build/arm64-base has Python but no GUI.
+# build/arm64-release-rootfs is the locally combined tree with both. Never fall
+# back to a hollow base silently: build-reproducible-rootfs.sh fails closed in
+# release mode if mandatory components are missing.
+if [ "${FAST_STAGE:-0}" -ne 1 ] && [ -z "${LRD_BASE_ROOTFS:-}" ]; then
+    for candidate in build/arm64-release-rootfs build/arm64-userspace/rootfs build/arm64-base; do
+        if [ -d "${REPO_ROOT}/${candidate}" ]; then
+            export LRD_BASE_ROOTFS="${REPO_ROOT}/${candidate}"
+            say "Selected release userspace base: ${candidate}"
+            break
+        fi
+    done
 fi
 ROOTFS_BUILDER="${REPO_ROOT}/scripts/build-reproducible-rootfs.sh"
 "$ROOTFS_BUILDER" "$TMP_STAGE/rootfs" >/dev/null
@@ -144,6 +179,39 @@ PY
     cp "${REPO_ROOT}/scripts/flash-libremobile.sh" "$DEV_DIR/flash.sh"
     cp "${REPO_ROOT}/scripts/validate-boot-image.py" "$DEV_DIR/validate-boot-image.py"
     cp "${REPO_ROOT}/keys/release.pub" "$DEV_DIR/release.pub"
+
+    # Itemize every proprietary stock partition the flash silently relies on,
+    # and physically include the small bootchain references (init_boot/dtbo/
+    # vbmeta_system/vbmeta_vendor) when they exist. Large dynamic-partition
+    # images are referenced by sha256 only; they are never committed to git.
+    python3 - "$RESOLVER" "$dev" "$DEV_DIR" <<'PY'
+import hashlib, importlib.util, json, os, shutil, sys
+spec = importlib.util.spec_from_file_location("firmware_sources", sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+device, out = sys.argv[2], sys.argv[3]
+resolved = mod.resolve_set(device, mod.RESTORE_PARTITIONS)
+include_small = {"init_boot", "dtbo", "vbmeta_system", "vbmeta_vendor"}
+refs = {}
+for part, path in resolved.items():
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            h.update(chunk)
+    entry = {"source": str(path), "sha256": h.hexdigest(),
+             "size": os.path.getsize(path),
+             "status": "PRESENT — proprietary, not committed"}
+    if part in include_small:
+        dest = os.path.join(out, part + ".img")
+        shutil.copyfile(path, dest)
+        entry["bundle_path"] = part + ".img"
+    refs[part] = entry
+with open(os.path.join(out, "stock-partitions.json"), "w") as handle:
+    json.dump({"device": device, "partitions": refs}, handle, indent=2)
+    handle.write("\n")
+PY
+    [ -s "$DEV_DIR/stock-partitions.json" ] || die "Missing stock-partitions.json for ${dev}."
+    ok "Itemized stock partition references for ${dev} (incl. init_boot/dtbo/vbmeta_system/vendor)."
+
     chmod +x "$DEV_DIR/flash.sh"
 
     # Compute bundle checksums (regular files only)
@@ -172,13 +240,56 @@ cp "${REPO_ROOT}/scripts/flash-libremobile.sh" "$OUT_RELEASE/"
 say "[5/5] Generating release manifest and global cryptographic checksums..."
 (cd "$OUT_RELEASE" && sha256sum *.tar.xz *.img > SHA256SUMS.txt)
 
+# Itemize vendor blobs and the full stock reference set for the global manifest.
+BLOBS_JSON="$TMP_STAGE/vendor-blobs.json"
+REFS_JSON="$TMP_STAGE/stock-refs.json"
+python3 - "$RESOLVER" "$BLOBS_JSON" <<'PY'
+import hashlib, importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("firmware_sources", sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+items = {}
+for device in ("vidofnir", "OP5DA6L1"):
+    for part, path in mod.resolve_set(device, mod.RESTORE_PARTITIONS).items():
+        h = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                h.update(chunk)
+        items[f"{device}/{part}"] = {"path": str(path), "sha256": h.hexdigest(),
+                                     "size": os.path.getsize(path),
+                                     "redistributable": False}
+with open(sys.argv[2], "w") as handle:
+    json.dump(items, handle, indent=2)
+PY
+python3 - "$RESOLVER" "$REFS_JSON" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("firmware_sources", sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+refs = {}
+for device in ("vidofnir", "OP5DA6L1"):
+    for part in ("init_boot", "boot", "vendor_boot", "dtbo", "vbmeta",
+                 "vbmeta_system", "vbmeta_vendor", "system", "vendor", "odm",
+                 "product", "system_ext", "metadata", "misc"):
+        try:
+            path = mod.resolve_partition(device, part)
+            refs[f"{device}/{part}"] = {"present": True, "source": str(path)}
+        except mod.FirmwareNotFound:
+            refs[f"{device}/{part}"] = {"present": False,
+                                        "impact": "stock restore would be PARTIAL — NOT SAFE TO FLASH"}
+with open(sys.argv[2], "w") as handle:
+    json.dump(refs, handle, indent=2)
+PY
+
 cat << EOF > "$OUT_RELEASE/release-manifest.json"
 {
   "product": "LibreMobile OS",
   "version": "1.0-RC",
   "release_date": "2026-11-17",
   "license": "GPL-3.0-or-later",
-  "proprietary_vendor_blobs": "PRESENT — stock boot/vendor_boot carry vendor kernel modules and firmware blobs; see docs/GOVERNANCE.md and docs/STATUS.md. NOT itemized in this release.",
+  "proprietary_vendor_blobs": $(cat "$BLOBS_JSON"),
+  "proprietary_vendor_blobs_note": "PRESENT but NOT redistributable. Itemized above by path and SHA-256; see docs/GOVERNANCE.md. A stock restore needs a trusted checksum manifest for the full set.",
+  "stock_partition_references": $(cat "$REFS_JSON"),
+  "avb_disclosure": "Images are SIGNED with our AVB key, but signed is NOT verified boot: secure state and avb_custom_key are captured by preflash-preflight.sh; a custom key cannot be enrolled on this device. Orange state persists.",
+  "rollback_index": "${LRD_ROLLBACK_INDEX:-1}",
   "supported_devices": [
     {
       "codename": "vidofnir",
