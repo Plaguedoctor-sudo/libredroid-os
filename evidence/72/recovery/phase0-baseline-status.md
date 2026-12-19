@@ -1,0 +1,51 @@
+# Phase 0 baseline status — 2026-12-19
+
+## Completed
+
+- Device booted into fastboot via `adb reboot bootloader` (no writes), captured
+  `fastboot getvar all` to `fastboot-baseline-20261219T083033Z.txt`.
+- Device returned to Android (`fastboot reboot`); ADB authorized, serial
+  `WOXKUCMNQKQWUGTG`.
+
+## Known-good state from the baseline capture
+
+```
+current-slot: a
+slot-successful:a: yes   slot-unbootable:a: no   slot-retry-count:a: 1
+slot-successful:b: yes   slot-unbootable:b: no   slot-retry-count:b: 7
+partition-type:userdata: f2fs   has-slot:userdata: no
+max-download-size: 0x4000000
+unlocked: yes   secure: no
+version-bootloader: k6789v1_64_7c880aa_202610301254
+```
+
+Earlier capture (`fastboot-getvar-connected.txt`, taken while slot B was active)
+reported `version-bootloader: k6789v1_64_7c880aa_202605081321`. Likely
+explanation: the reported bootloader version is slot-dependent; verify before
+any BROM write. Do not assume slots A and B carry identical bootloader builds.
+
+The stale `slot-retry-count:b: 7` reflects the old failed LibreMobile boot; it
+is harmless while slot A is active, but a future switch to B must be preceded
+by a verified boot test.
+
+## Blocked: full hashed partition backup
+
+A complete backup of `boot_a/b`, `vendor_boot_a/b`, `dtbo_a/b`, `vbmeta*`,
+`init_boot*`, `super`, `metadata`, `misc`, `userdata` **could not be made**:
+
+- This device's fastboot exposes no partition readback (`fetch`); the safety
+  guard's `fetch` behaviour exists only in a test shim.
+- The device has no root, so `adb shell dd` on block devices is unavailable.
+
+Decision: **document the gap and pause all device work.** No further device
+writes, no temporary root, and no BROM attempt until either a matching stock
+firmware package is obtained or an independent, verified backup method is
+available. Continue only with offline code/firmware work.
+
+## Next prerequisites before any future device write
+
+1. Obtain exact stock firmware (`OPD2304_14.0.0.3101(EX01)` or newer matching
+   the 2026-10-30 bootloader) and verify its checksums.
+2. Establish a full partition backup with SHA-256 by an approved method.
+3. Re-run `scripts/flash-gate.sh` (must exit 0, no `--force`).
+4. Re-capture slot flags and confirm a verified fallback slot.
