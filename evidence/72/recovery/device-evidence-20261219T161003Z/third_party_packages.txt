@@ -1,0 +1,15 @@
+package:ch.protonvpn.android
+package:com.google.android.videos
+package:com.google.android.apps.tachyon
+package:com.google.android.apps.bard
+package:com.google.android.apps.youtube.music
+package:com.brave.browser
+package:com.arjanvlek.oxygenupdater
+package:net.oneplus.widget
+package:com.oneplus.soundrecorder
+package:com.google.android.apps.docs
+package:com.oneplus.backuprestore
+package:com.oneplus.mall
+package:com.oneplus.note
+package:net.oneplus.forums
+package:com.google.android.apps.subscriptions.red

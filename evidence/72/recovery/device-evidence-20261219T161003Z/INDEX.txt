@@ -1,0 +1,15 @@
+# device evidence 2026-12-19T16:10:03Z
+device_serial: FAILED after 5 attempts
+build_props: OK (1858 lines)
+boot_slot: OK (1 lines)
+fingerprint: OK (1 lines)
+partitions: FAILED after 5 attempts
+by_name: OK (82 lines)
+cmdline: FAILED after 5 attempts
+kernel_version: OK (1 lines)
+dmesg: FAILED after 5 attempts
+battery: OK (32 lines)
+df: OK (67 lines)
+third_party_packages: OK (15 lines)
+stay_awake: OK (1 lines)
+# capture finished 2026-12-19T16:10:24Z

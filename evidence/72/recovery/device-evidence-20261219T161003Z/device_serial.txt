@@ -1,0 +1,1 @@
+cat: /sys/class/android_usb/android0/iSerial: Permission denied
