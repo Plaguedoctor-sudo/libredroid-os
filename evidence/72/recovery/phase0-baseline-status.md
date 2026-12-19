@@ -33,9 +33,12 @@ by a verified boot test.
 A complete backup of `boot_a/b`, `vendor_boot_a/b`, `dtbo_a/b`, `vbmeta*`,
 `init_boot*`, `super`, `metadata`, `misc`, `userdata` **could not be made**:
 
-- This device's fastboot exposes no partition readback (`fetch`); the safety
-  guard's `fetch` behaviour exists only in a test shim.
-- The device has no root, so `adb shell dd` on block devices is unavailable.
+- Tested 2026-12-19: the host `fastboot` binary does support `fetch`, but the
+  device bootloader rejects it with `Unable to get max-fetch-size. Device does
+  not support fetch command.` So there is no fastboot readback on this target.
+  (The safety guard's `fetch` behaviour exists only in a test shim.)
+- The device has no root (`adb shell` is `uid=2000(shell)`; `/dev/block/by-name/*`
+  is root-owned), so `adb shell dd` on block devices is unavailable.
 
 Decision: **document the gap and pause all device work.** No further device
 writes, no temporary root, and no BROM attempt until either a matching stock
