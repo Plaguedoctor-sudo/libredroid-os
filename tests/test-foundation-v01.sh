@@ -280,19 +280,38 @@ assert_test "OnePlus Pad Go Halium boot bit-for-bit reproducibility (sha256 run1
 
 # 14. MediaTek MT6789 BROM recovery & safety harness verification
 test_brom_safety_harness() {
-    if ! python3 "$REPO_ROOT/halium-vidofnir/firmware_sources.py" OP5DA6L1 --check >/dev/null 2>&1; then
-        SKIP_REASON="no local OnePlus Pad Go stock firmware for rollback dry-run"
-        return 77
-    fi
+    # A real restore needs a COMPLETE verified package. Build a synthetic one
+    # with a checksum manifest so the harness can be exercised offline.
+    local tmp_dir="/tmp/lrd_brom_stock_$$"
+    mkdir -p "$tmp_dir/images"
+    python3 - "$REPO_ROOT/halium-vidofnir/firmware_sources.py" "$tmp_dir/images" <<'PY'
+import hashlib, importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("firmware_sources", sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+out = Path(sys.argv[2]); lines = []
+for part in mod.RESTORE_PARTITIONS:
+    data = ("stock-" + part).encode()
+    (out / (part + ".img")).write_bytes(data)
+    lines.append(hashlib.sha256(data).hexdigest() + "  " + part + ".img")
+(out / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+PY
     local out
-    out=$("$REPO_ROOT/scripts/mtk-brom-recovery.sh" restore-stock OP5DA6L1 --dry-run)
+    out=$(LRD_STOCK_FIRMWARE="$tmp_dir/images" \
+         LRD_STOCK_FIRMWARE_MANIFEST="$tmp_dir/images/SHA256SUMS" \
+         "$REPO_ROOT/scripts/mtk-brom-recovery.sh" restore-stock OP5DA6L1 \
+         --dry-run --yes --slot a 2>&1)
+    local rc=$?
+    rm -rf "$tmp_dir"
+    [ "$rc" -eq 0 ] || return 1
     echo "$out" | grep -q "Emergency Stock Firmware Rollback Harness" && \
     echo "$out" | grep -q "Restoring stock boot_a" && \
     echo "$out" | grep -q "Restoring stock vendor_boot_a" && \
     echo "$out" | grep -q "opposite slot is left untouched" && \
-    echo "$out" | grep -q "Stock partitions restored to slot_a"
+    echo "$out" | grep -q "Stock partitions restored to slot_a" && \
+    echo "$out" | grep -q "NON-EVIDENCE"
 }
-assert_test "MediaTek MT6789 BROM safety harness & emergency rollback verification" test_brom_safety_harness
+assert_test "MediaTek MT6789 BROM harness verifies full manifest & labels dry-run NON-EVIDENCE" test_brom_safety_harness
 
 # 15. Egress policy supervisor & app attribution verification
 test_egress_policy_supervisor() {
@@ -373,30 +392,36 @@ assert_test "Hardware support matrix validator (Treble, VNDK, bootloader unlock)
 
 # 23. Universal Fastboot Factory Flasher simulation & slot verification (§2, §3, §15)
 test_fastboot_factory_flasher() {
-    local out_v out_p
-    out_v=$("$REPO_ROOT/scripts/flash-libremobile.sh" --dry-run --device vidofnir --slot a --force)
-    out_p=$("$REPO_ROOT/scripts/flash-libremobile.sh" --dry-run --device OP5DA6L1 --slot b --force)
+    # Both slots are exercised with the current SIGNED OP5DA6L1 bundle.
+    # vidofnir artifacts are legacy and signed with the revoked key.
+    local no_guard="/tmp/lrd_no_guard_$$"
+    local out_a out_b
+    out_a=$(LRD_TARGET_SLOT_ENV="$no_guard" "$REPO_ROOT/scripts/flash-libremobile.sh" \
+            --dry-run --device OP5DA6L1 --slot a --force)
+    out_b=$(LRD_TARGET_SLOT_ENV="$no_guard" "$REPO_ROOT/scripts/flash-libremobile.sh" \
+            --dry-run --device OP5DA6L1 --slot b --force)
 
-    echo "$out_v" | grep -q "vidofnir" && \
-    echo "$out_v" | grep -q "Slot: _a" && \
-    echo "$out_v" | grep -q "flash boot_a" && \
-    echo "$out_v" | grep -q "flash vendor_boot_a" && \
-    echo "$out_p" | grep -q "OP5DA6L1" && \
-    echo "$out_p" | grep -q "Slot: _b" && \
-    echo "$out_p" | grep -q "flash boot_b" && \
-    echo "$out_p" | grep -q "flash vendor_boot_b"
+    echo "$out_a" | grep -q "OP5DA6L1" && \
+    echo "$out_a" | grep -q "target slot: _a" && \
+    echo "$out_a" | grep -q "flash boot_a" && \
+    echo "$out_a" | grep -q "flash vendor_boot_a" && \
+    echo "$out_b" | grep -q "target slot: _b" && \
+    echo "$out_b" | grep -q "flash boot_b" && \
+    echo "$out_b" | grep -q "flash vendor_boot_b" && \
+    echo "$out_a" | grep -q "NON-EVIDENCE" && \
+    echo "$out_a" | grep -q "Preflight PASS"
 }
-assert_test "Universal Fastboot factory flasher simulation & A/B slot targeting" test_fastboot_factory_flasher
+assert_test "Fastboot flasher simulation honours A/B slot choice and labels NON-EVIDENCE" test_fastboot_factory_flasher
 
 # 24. Master Release Bundles & Cryptographic Integrity (§15, §16)
 test_release_manifest_integrity() {
     local dist="$REPO_ROOT/dist-release"
     [ -d "$dist" ] && \
     [ -f "$dist/release-manifest.json" ] && \
-    [ -f "$dist/libremobile-1.0-rc-vidofnir.tar.xz" ] && \
+    [ -f "$dist/legacy-vidofnir/libremobile-1.0-rc-vidofnir.tar.xz" ] && \
     [ -f "$dist/libremobile-1.0-rc-OP5DA6L1.tar.xz" ] && \
     [ -f "$dist/SHA256SUMS.txt" ] && \
-    grep -q "libremobile-1.0-rc-vidofnir.tar.xz" "$dist/release-manifest.json" && \
+    ! grep -q '"codename": "vidofnir"' "$dist/release-manifest.json" && \
     grep -q "libremobile-1.0-rc-OP5DA6L1.tar.xz" "$dist/release-manifest.json" && \
     (cd "$dist" && sha256sum --check --ignore-missing SHA256SUMS.txt >/dev/null)
 }
@@ -427,15 +452,29 @@ test_bundled_flasher_resolution() {
     local bundle="/tmp/lrd_bundle_flash_$$"
     mkdir -p "$bundle"
     cp "$REPO_ROOT/scripts/flash-libremobile.sh" "$bundle/flash.sh"
-    touch "$bundle/boot.img" "$bundle/vendor_boot.img"
+    cp "$REPO_ROOT/scripts/preflash-preflight.sh" "$bundle/preflash-preflight.sh"
+    cp "$REPO_ROOT/scripts/validate-boot-image.py" "$bundle/validate-boot-image.py"
+    cp "$REPO_ROOT/scripts/lrd-support-matrix.py" "$bundle/lrd-support-matrix.py"
+    cp "$REPO_ROOT/keys/release.pub" "$bundle/release.pub"
+    cp "$REPO_ROOT/dist-release/boot-OP5DA6L1-libremobile.img" "$bundle/boot.img"
+    cp "$REPO_ROOT/dist-release/boot-OP5DA6L1-libremobile.img.sig" "$bundle/boot.img.sig"
+    cp "$REPO_ROOT/dist-release/vendor_boot-OP5DA6L1-libremobile.img" "$bundle/vendor_boot.img"
+    cp "$REPO_ROOT/dist-release/vendor_boot-OP5DA6L1-libremobile.img.sig" "$bundle/vendor_boot.img.sig"
+    cp "$REPO_ROOT/dist-release/vbmeta-OP5DA6L1.img" "$bundle/vbmeta.img"
+    cp "$REPO_ROOT/dist-release/vbmeta-OP5DA6L1.img.sig" "$bundle/vbmeta.img.sig"
+    chmod +x "$bundle/flash.sh" "$bundle/preflash-preflight.sh"
     local out
-    out=$("$bundle/flash.sh" --dry-run --device OP5DA6L1 --slot b --force)
+    out=$(LRD_TARGET_SLOT_ENV="/tmp/lrd_no_guard_bundle_$$" \
+          LRD_SUPPORT_MATRIX="$REPO_ROOT/scripts/lrd-support-matrix.py" \
+          "$bundle/flash.sh" --dry-run --device OP5DA6L1 --slot b --force)
+    local rc=$?
     rm -rf "$bundle"
+    [ "$rc" -eq 0 ] || return 1
     echo "$out" | grep -q "$bundle/boot.img" && \
     echo "$out" | grep -q "$bundle/vendor_boot.img" && \
     ! echo "$out" | grep -q "simulated_boot.img"
 }
-assert_test "Extracted release bundle flasher resolves adjacent boot images" test_bundled_flasher_resolution
+assert_test "Extracted bundle flasher resolves REAL adjacent signed images" test_bundled_flasher_resolution
 
 # 27. Rootfs is not a hollow skeleton: it has init, a shell and an arm64 loader
 test_rootfs_bootable_skeleton() {
@@ -476,7 +515,8 @@ assert_test "Flashable image validator rejects corrupt and accepts real images" 
 # 29. Flasher builds the userdata payload the initramfs expects
 test_flasher_installs_rootfs() {
     local out
-    out=$("$REPO_ROOT/scripts/flash-libremobile.sh" --dry-run --device OP5DA6L1 --slot a --force --wipe-userdata)
+    out=$(LRD_TARGET_SLOT_ENV="/tmp/lrd_no_guard_wipe_$$" \
+          "$REPO_ROOT/scripts/flash-libremobile.sh" --dry-run --device OP5DA6L1 --slot a --force --wipe-userdata)
     echo "$out" | grep -q "userdata payload" && \
     echo "$out" | grep -q "root-a.img" && \
     echo "$out" | grep -q "flash userdata"
@@ -507,6 +547,132 @@ test_real_arm64_userspace() {
     debugfs -R "ls -l /lib/systemd" "$img" 2>/dev/null | grep -q " systemd$" || return 1
 }
 assert_test "Release rootfs contains real ARM64 init, shell, Python and systemd" test_real_arm64_userspace
+
+# 32. Preflight fails closed on bad slot flags, f2fs mismatch and image fit
+test_preflight_fail_closed() {
+    local base="/tmp/lrd_pf_base_$$"
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device vidofnir --slot a \
+        --dry-run --emit-getvars "$base" --out /dev/null >/dev/null 2>&1 || return 1
+    # Fallback slot unbootable -> must refuse.
+    sed 's/slot-unbootable:b: no/slot-unbootable:b: yes/' "$base" > "${base}.unbootable"
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device vidofnir --slot a \
+        --getvars "${base}.unbootable" >/dev/null 2>&1 && { rm -f "$base" "${base}.unbootable"; return 1; }
+    # OP5DA6L1 reports f2fs; an ext4 map must refuse (no silent ext4).
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device OP5DA6L1 --slot a \
+        --getvars "$base" >/dev/null 2>&1 && { rm -f "$base" "${base}.unbootable"; return 1; }
+    # Image larger than the partition -> must refuse.
+    sed 's/partition-size:boot_a: 0x4000000/partition-size:boot_a: 0x1000/' "$base" > "${base}.small"
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device vidofnir --slot a \
+        --getvars "${base}.small" \
+        --image "boot=$REPO_ROOT/dist-release/boot-vidofnir-libremobile.img" \
+        >/dev/null 2>&1 && { rm -f "$base" "${base}."*; return 1; }
+    # Happy path still passes.
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device vidofnir --slot a \
+        --getvars "$base" >/dev/null 2>&1
+    local rc=$?
+    rm -f "$base" "${base}."*
+    return $rc
+}
+assert_test "Preflight fails closed on unbootable fallback, f2fs mismatch, oversized image" test_preflight_fail_closed
+
+# 33. Safety guard performs a real full-partition dump and hashes every image
+test_safety_guard_full_backup() {
+    local tmp="/tmp/lrd_guard_$$"
+    mkdir -p "$tmp/bin" "$tmp/work"
+    bash "$REPO_ROOT/scripts/preflash-preflight.sh" --device vidofnir --slot a \
+        --dry-run --emit-getvars "$tmp/getvars.txt" --out /dev/null >/dev/null 2>&1 || return 1
+    cat > "$tmp/bin/fastboot" <<'SHIM'
+#!/usr/bin/env bash
+case "$1" in
+    devices) printf 'FAKEDEVICE\tfastboot\n' ;;
+    help) printf '  fetch <PARTITION> <FILE>  download a partition\n' ;;
+    getvar)
+        if [ "${2:-}" = "all" ]; then cat "$LRD_FAKE_GETVARS"
+        else printf '%s: value\n' "$2"; fi ;;
+    fetch) printf 'STOCK_BACKUP_BYTES' > "$3" ;;
+    *) printf 'OKAY\n' ;;
+esac
+SHIM
+    chmod +x "$tmp/bin/fastboot"
+    local out rc
+    out=$(cd "$tmp/work" && PATH="$tmp/bin:$PATH" LRD_FAKE_GETVARS="$tmp/getvars.txt" \
+          LRD_TARGET_SLOT_ENV="$tmp/target.env" \
+          bash "$REPO_ROOT/installer/bare-metal-safety-guard.sh" --ack-battery 2>&1)
+    rc=$?
+    local manifest
+    manifest=$(find "$tmp/work/backups" -name backup-manifest.sha256 | head -n 1)
+    if [ "$rc" -ne 0 ] || [ -z "$manifest" ] || [ "$(wc -l < "$manifest")" -lt 10 ] || \
+       ! grep -q '^SLOT=b$' "$tmp/target.env" || ! grep -q ' boot_a\.img$' "$manifest"; then
+        echo "$out" >&2
+        rm -rf "$tmp"
+        return 1
+    fi
+    rm -rf "$tmp"
+    return 0
+}
+assert_test "Safety guard dumps & hashes the full restore set and hands off slot b" test_safety_guard_full_backup
+
+# 34. Dry-run fails closed on an unsigned release image (no warning-only path)
+test_dry_run_signature_fail_closed() {
+    # Use a REAL boot image in an isolated dist dir with its .sig deliberately
+    # absent. A fail-closed dry-run must reject it, not warn and continue.
+    local tmp="/tmp/lrd_unsigned_$$"
+    mkdir -p "$tmp"
+    cp "$REPO_ROOT/dist-release/boot-OP5DA6L1-libremobile.img" "$tmp/" || return 1
+    cp "$REPO_ROOT/dist-release/vendor_boot-OP5DA6L1-libremobile.img" "$tmp/" || { rm -rf "$tmp"; return 1; }
+    cp "$REPO_ROOT/dist-release/vbmeta-OP5DA6L1.img" "$tmp/" || { rm -rf "$tmp"; return 1; }
+    cp "$REPO_ROOT/dist-release/SHA256SUMS.txt" "$tmp/" 2>/dev/null || true
+    local out rc
+    out=$(LRD_TARGET_SLOT_ENV="/tmp/lrd_no_guard_sig_$$" LRD_DIST_DIR="$tmp" \
+          "$REPO_ROOT/scripts/flash-libremobile.sh" --dry-run --device OP5DA6L1 --slot b 2>&1)
+    rc=$?
+    rm -rf "$tmp"
+    [ "$rc" -ne 0 ] || return 1
+    echo "$out" | grep -q "Signature verification failed"
+}
+assert_test "Dry-run fails closed on missing signature (no warning-only bypass)" test_dry_run_signature_fail_closed
+
+# 35. Flasher honours (and cross-checks) the safety guard's slot decision
+test_guard_slot_handoff() {
+    local env="/tmp/lrd_guard_handoff_$$"
+    printf 'SLOT=a\nTARGET_SLOT=system_a\n' > "$env"
+    local out
+    out=$(LRD_TARGET_SLOT_ENV="$env" "$REPO_ROOT/scripts/flash-libremobile.sh" \
+          --dry-run --device vidofnir --slot b 2>&1)
+    local rc=$?
+    rm -f "$env"
+    [ "$rc" -ne 0 ] || return 1
+    echo "$out" | grep -q "conflicts with safety-guard slot"
+}
+assert_test "Flasher refuses a --slot conflicting with the safety guard" test_guard_slot_handoff
+
+# 36. Firmware resolver checks the full set and verifies checksum manifests
+test_firmware_manifest_verification() {
+    local tmp="/tmp/lrd_fw_manifest_$$"
+    mkdir -p "$tmp/images"
+    python3 - "$REPO_ROOT/halium-vidofnir/firmware_sources.py" "$tmp/images" <<'PY'
+import hashlib, importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("firmware_sources", sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+out = Path(sys.argv[2]); lines = []
+for part in mod.RESTORE_PARTITIONS:
+    data = ("stock-" + part).encode()
+    (out / (part + ".img")).write_bytes(data)
+    lines.append(hashlib.sha256(data).hexdigest() + "  " + part + ".img")
+(out / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+PY
+    LRD_STOCK_FIRMWARE="$tmp/images" python3 "$REPO_ROOT/halium-vidofnir/firmware_sources.py" \
+        OP5DA6L1 --check >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+    LRD_STOCK_FIRMWARE="$tmp/images" python3 "$REPO_ROOT/halium-vidofnir/firmware_sources.py" \
+        OP5DA6L1 --verify-manifest "$tmp/images/SHA256SUMS" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+    printf 'tampered' >> "$tmp/images/boot.img"
+    LRD_STOCK_FIRMWARE="$tmp/images" python3 "$REPO_ROOT/halium-vidofnir/firmware_sources.py" \
+        OP5DA6L1 --verify-manifest "$tmp/images/SHA256SUMS" >/dev/null 2>&1 && { rm -rf "$tmp"; return 1; }
+    rm -rf "$tmp"
+    return 0
+}
+assert_test "Firmware resolver enforces full restore set and rejects tampered images" test_firmware_manifest_verification
 
 echo "=================================================================="
 echo "Results: $PASSED / $TOTAL passed, $SKIPPED skipped (hardware inputs)."

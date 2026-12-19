@@ -48,7 +48,7 @@ trap cleanup EXIT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
-DIST_DIR="${REPO_ROOT}/dist-release"
+DIST_DIR="${LRD_DIST_DIR:-${REPO_ROOT}/dist-release}"
 PREFLIGHT="${SCRIPT_DIR}/preflash-preflight.sh"
 VALIDATOR="${SCRIPT_DIR}/validate-boot-image.py"
 
@@ -213,7 +213,7 @@ if [ -f "$SUPPORT_SCRIPT" ]; then
     MATRIX_ARGS=(--codename "$CODENAME" --unlocked)
     # The boot artifact is detected below during image resolution; check the
     # canonical locations now so the matrix sees the real bundle.
-    for candidate in "${DIST_DIR}/${CODENAME}/boot.img" "${DIST_DIR}/boot-${CODENAME}-libremobile.img" "${SCRIPT_DIR}/boot.img"; do
+    for candidate in "${DIST_DIR}/${CODENAME}/boot.img" "${DIST_DIR}/boot-${CODENAME}-libremobile.img" "${DIST_DIR}/legacy-vidofnir/boot-${CODENAME}-libremobile.img" "${SCRIPT_DIR}/boot.img"; do
         [ -s "$candidate" ] && MATRIX_ARGS+=(--has-boot-artifact) && break
     done
     python3 "$SUPPORT_SCRIPT" "${MATRIX_ARGS[@]}" >/dev/null || \
@@ -228,6 +228,7 @@ CANDIDATE_BOOTS=(
     "${SCRIPT_DIR}/boot.img"
     "${DIST_DIR}/${CODENAME}/boot.img"
     "${DIST_DIR}/boot-${CODENAME}-libremobile.img"
+    "${DIST_DIR}/legacy-vidofnir/boot-${CODENAME}-libremobile.img"
     "/tmp/dist-boot-${CODENAME}/boot-${CODENAME}-libremobile.img"
     "${REPO_ROOT}/halium-vidofnir/partitions/boot.img"
 )
@@ -235,6 +236,7 @@ CANDIDATE_VBOOTS=(
     "${SCRIPT_DIR}/vendor_boot.img"
     "${DIST_DIR}/${CODENAME}/vendor_boot.img"
     "${DIST_DIR}/vendor_boot-${CODENAME}-libremobile.img"
+    "${DIST_DIR}/legacy-vidofnir/vendor_boot-${CODENAME}-libremobile.img"
     "/tmp/dist-boot-${CODENAME}/vendor_boot-${CODENAME}-libremobile.img"
     "${REPO_ROOT}/halium-vidofnir/partitions/vendor_boot.img"
 )
@@ -252,7 +254,7 @@ for r in "${CANDIDATE_ROOTFS[@]}"; do [ -s "$r" ] && ROOTFS_IMG="$r" && break; d
 [ -n "$VENDOR_BOOT_IMG" ] || die "Required vendor_boot image not found. Run scripts/package-libremobile-release.sh first."
 
 VBMETA_IMG=""
-for vm in "${SCRIPT_DIR}/vbmeta.img" "${DIST_DIR}/vbmeta-${CODENAME}.img"; do
+for vm in "${SCRIPT_DIR}/vbmeta.img" "${DIST_DIR}/vbmeta-${CODENAME}.img" "${DIST_DIR}/legacy-vidofnir/vbmeta-${CODENAME}.img"; do
     [ -s "$vm" ] && VBMETA_IMG="$vm" && break
 done
 [ -n "$VBMETA_IMG" ] || die "Required vbmeta image not found. Run scripts/package-libremobile-release.sh first."
@@ -289,7 +291,7 @@ ok "Preflight PASS: userdata=${USERDATA_FSTYPE}, rollback-index=${ROLLBACK_NOW}"
 # ---------------------------------------------------------------------------
 say "[2/5] Validating images (magic, headers, SHA-256, signatures, image fit)..."
 sum_file=""
-for s in "${SCRIPT_DIR}/SHA256SUMS" "${DIST_DIR}/SHA256SUMS.txt"; do
+for s in "${SCRIPT_DIR}/SHA256SUMS" "${DIST_DIR}/legacy-vidofnir/SHA256SUMS.txt" "${DIST_DIR}/SHA256SUMS.txt"; do
     [ -f "$s" ] && sum_file="$s" && break
 done
 VAL_ARGS=(--boot "$BOOT_IMG" --vendor "$VENDOR_BOOT_IMG" --vbmeta "$VBMETA_IMG"
