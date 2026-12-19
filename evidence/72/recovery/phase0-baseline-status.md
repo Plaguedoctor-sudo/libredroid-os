@@ -28,10 +28,22 @@ The stale `slot-retry-count:b: 7` reflects the old failed LibreMobile boot; it
 is harmless while slot A is active, but a future switch to B must be preceded
 by a verified boot test.
 
-## Blocked: full hashed partition backup
+## Backup status (updated 2026-12-19)
+
+Exact matching firmware was subsequently obtained via the third-party OS Updater
+app (`com.arjanvlek.oxygenupdater` v7.1.0) on the tablet:
+`firmware/OPD2304_14.0.0.3101_EX01_OSUpdater.zip`, 4,873,648,362 bytes,
+SHA-256 `0e09599fd2314708d13c0332f5032ea12aa97209baaf0446b9bb3fb473873962`.
+ZIP integrity verified; full signed AB OTA for `OPD2304_14.0.0.3101(EX01)`.
+All 33 payload images were dumped to `firmware/ota3101/images/` and hashed in
+`firmware-3101-images.sha256`. The OTA does **not** contain `init_boot`,
+`userdata`, `metadata` or `misc`, so a full device backup is still incomplete.
+
+### Original blocker (fastboot/adb/mtkclient)
 
 A complete backup of `boot_a/b`, `vendor_boot_a/b`, `dtbo_a/b`, `vbmeta*`,
-`init_boot*`, `super`, `metadata`, `misc`, `userdata` **could not be made**:
+`init_boot*`, `super`, `metadata`, `misc`, `userdata` **could not be made from
+the device directly**:
 
 - Tested 2026-12-19: the host `fastboot` binary does support `fetch`, but the
   device bootloader rejects it with `Unable to get max-fetch-size. Device does
