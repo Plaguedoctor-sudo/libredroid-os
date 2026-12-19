@@ -164,3 +164,132 @@ run() { echo "## fastboot $*"; check; timeout 90 fastboot "$@" || die "failed: $
 | `evidence/72/recovery/root-cause-brick.txt` | Original root cause |
 | `docs/RECOVERY_RUNBOOK.md` | SP Flash Tool full-restore route (fallback) |
 | `docs/POST_MORTEM.md` | Why the original guard/recovery failed |
+
+## 8. What went wrong during the LibreMobile install (OS post-mortem)
+
+The brick was caused by the OS installation, not by the bootloader. In one
+sentence: **the flasher wrote an ext4 root image over the device's f2fs
+`userdata` partition, and `userdata` is shared by both slots — so it destroyed
+the stock fallback as well as making its own slot unbootable.**
+
+### 8.1 The warning that was ignored
+
+Every factory-flash log contains the same fastboot warning:
+
+```
+******** Did you mean to fastboot format this f2fs partition?
+Erasing 'userdata'   ... OKAY
+```
+
+- `evidence/32/device-getvars.txt:16` had already recorded
+  `partition-type:userdata: f2fs`.
+- `evidence/72/manual-userdata-flash.log:2` states what was written:
+  `3GiB ext4 with root-b.img (274MB sparse payload)`.
+- `evidence/72/flash-clean.log`, `flash.log` and `attempt-v10/flash.log` all show
+  `boot_b`, `vendor_boot_b`, `vbmeta_b` flashing OK, then the ext4 `userdata`
+  write. `flash-clean.log:43` failed on the last sparse chunk
+  (`Status read failed (Protocol error)`); the smaller image succeeded.
+- `flash-attempt1-failed.log:15` — the very first run had failed early with
+  `Could not read physical userdata partition size`; the later runs ignored
+  that gap.
+
+### 8.2 The OS could not boot even in its own slot
+
+`evidence/72/cline-initramfs/assessment.txt:19-28` (rebuilt initramfs,
+reflashed slot B, set active B):
+
+```
+[lrd-init] modules loaded=114 failed=0
+[lrd-init] userdata=/dev/sdc73 (sdc73)
+mount: mounting /dev/sdc73 on /tmpmnt failed: Invalid argument
+[lrd-init] FATAL: userdata ext4 mount failed on /dev/sdc73
+Kernel panic at 30.66 s; bootloader fell back to stock slot A.
+```
+
+`BARE_METAL_READINESS_PLAN.md:60-62` repeats: `mount -t ext4 /dev/sdc73 ...
+Invalid argument`, panic at 30 s. So slot B's own initramfs could not mount
+its own root image.
+
+`evidence/72/first-boot.log` — 200 s after `fastboot reboot`: `adb=0
+fastboot=0`. `first-boot-result.txt` — recovery menu, then Android setup
+wizard; the bootloader had fallen back to stock slot A. `set_active b` in
+`manual-userdata-flash.log:17-22` said OKAY but `getvar current-slot` still
+returned `a`.
+
+`evidence/72/correct-sequence/reflash.log:8-20` repeated the same ext4
+`userdata` write. `attempt-v10/flash.log` reported "factory flash completed
+successfully" and `attempt-v10/boot-probe.txt` shows a minimal Linux shell
+(`5.10.236`, `lrdroot-b` dm-verity, `usb0 10.42.0.2`) — but that is a
+busybox-style shell, not an Android successor OS. Step 72 was cited as DONE on
+this evidence while `cline-initramfs/assessment.txt` says step 72 OPEN.
+
+### 8.3 How it became a full brick
+
+`docs/POST_MORTEM.md` §0 and `evidence/72/recovery/root-cause-brick.txt`:
+
+> Stock Android on slot A then failed to mount `userdata` and the bootloader
+> marked slot A `unbootable: yes`; slot B (our images) also failed, leaving a
+> logo/orange loop with `current-slot: b`, `slot-retry-count:b: 7`.
+
+`userdata` is **not A/B-slotted** (`has-slot:userdata: no`), so writing the
+LibreMobile root there broke the shared data partition and the stock slot A
+fallback with it. Final observed state:
+
+```
+current-slot: b
+slot-unbootable:a: yes   slot-successful:a: no
+slot-unbootable:b: no    slot-successful:b: yes
+slot-retry-count:b: 7
+```
+
+Repeated `fastboot set_active a` could not clear the unbootable flag.
+`stock-restore.log` and `f2fs-restore2.log` show later `erase userdata`,
+`erase metadata` and `format:f2fs userdata` attempts, but the device kept
+dropping off USB — and the "stock" boot images in `out-pad-go/` were themselves
+LibreMobile images (`cmdline ... lrd.root=LABEL=LRDROOT`), so no valid rollback
+image existed.
+
+### 8.4 Why the OS bundle was incomplete
+
+From `docs/POST_MORTEM.md` §3 and `halium-vidofnir/firmware_sources.py`:
+
+- The release ships only `boot`, `vendor_boot`, `vbmeta` and rootfs; it silently
+  reuses stock `init_boot`, `dtbo`, `super`, `vendor`, `odm`,
+  `vbmeta_system/vendor`.
+- The backup resolver omitted `init_boot`, `system`, `super`, `metadata`,
+  `misc`, `userdata`.
+- `flash-libremobile.sh` built plain ext4 with no `partition-type:userdata`
+  check, hardcoded rollback index 1 vs stock 0, ignored the guard's slot
+  decision file and defaulted to the active slot, and had no partition-map or
+  image-fit preflight.
+- The "safety guard" backed up only `getvar all` text and 1 MiB of vbmeta via
+  ADB — which is unavailable in fastboot — so effectively zero images were
+  backed up.
+- Dry-runs fabricated serial/slot values and downgraded failures to warnings.
+
+### 8.5 Why today's repair worked
+
+It reversed exactly the three broken things and left the intact ones alone:
+
+1. Restored stock `boot`/`vendor_boot`/`dtbo`/`vbmeta` to **both** slots,
+   removing the LibreMobile boot images.
+2. `fastboot erase misc` cleared the `slot-unbootable:a` flag and retry
+   counter; `set_active a` selected the stock slot.
+3. `userdata` had already been returned to **f2fs** by the earlier
+   `format:f2fs userdata` recovery attempt, and `super`/system were intact
+   because the LibreMobile flash never wrote them.
+
+### 8.6 Never-repeat checklist before any future LibreMobile write
+
+- Read `partition-type:userdata` and use the matching filesystem (f2fs here);
+  fail closed on mismatch. Never `erase userdata` on an f2fs device.
+- Dump and SHA-256 **every** partition that will be touched, including
+  `init_boot`, `system`/`super`, `vbmeta_system/vendor`, `metadata`, `misc`,
+  `userdata`; refuse if any is missing.
+- Verify a bootable fallback slot (`slot-successful`, `slot-unbootable`,
+  `slot-retry-count`, `misc`) and never flash both slots.
+- Check image sizes against `partition-size:*` and `max-download-size`.
+- Capture rollback index / `avb_custom_key` / `secure` state; signed ≠ verified
+  boot on this device.
+- Require the exact matching stock firmware **before** the first destructive
+  flash, with a tested BROM/mtkclient restore path.
