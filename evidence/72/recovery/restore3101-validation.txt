@@ -1,0 +1,56 @@
+# 3101 restore package validation
+# scatter: MT6789_23974_Android_scatter_NO_SUPER_USERDATA.txt
+
+OK preloader                preloader_k6789v1_64.bin               394996 /      1048576
+OK preloader_backup         preloader_k6789v1_64.bin               394996 /      1048576
+OK oplusreserve2            oplusreserve2.img                      123028 /    268435456
+OK vbmeta_a                 vbmeta.img                               8192 /      8388608
+OK vbmeta_system_a          vbmeta_system.img                        4096 /      8388608
+OK vbmeta_vendor_a          vbmeta_vendor.img                        4096 /      8388608
+OK md1img_a                 md1img.img                           55107584 /    209715200
+OK spmfw_a                  spmfw.img                               16384 /      1048576
+OK pi_img_a                 pi_img.img                              20480 /      1048576
+OK dpm_a                    dpm.img                                151552 /      4194304
+OK scp_a                    scp.img                                823296 /      6291456
+OK sspm_a                   sspm.img                               724992 /      1048576
+OK mcupm_a                  mcupm.img                              131072 /      1048576
+OK gz_a                     gz.img                                2695168 /     33554432
+OK lk_a                     lk.img                                2887680 /      5242880
+OK boot_a                   boot.img                             67108864 /     67108864
+OK vendor_boot_a            vendor_boot.img                      67108864 /     67108864
+OK dtbo_a                   dtbo.img                              3100672 /      8388608
+OK tee_a                    tee.img                                770048 /      5242880
+OK cdt_engineering_a        cdt_engineering.img                   1048576 /     20971520
+OK logo                     logo.bin                              8130048 /     33554432
+OK splash_odm               logo.bin                              8130048 /     33554432
+OK preloader                preloader_k6789v1_64.bin               394996 /      1048576
+OK preloader_backup         preloader_k6789v1_64.bin               394996 /      1048576
+OK oplusreserve2            oplusreserve2.img                      123028 /    268435456
+OK vbmeta_a                 vbmeta.img                               8192 /      8388608
+OK vbmeta_system_a          vbmeta_system.img                        4096 /      8388608
+OK vbmeta_vendor_a          vbmeta_vendor.img                        4096 /      8388608
+OK md1img_a                 md1img.img                           55107584 /    209715200
+OK spmfw_a                  spmfw.img                               16384 /      1048576
+OK pi_img_a                 pi_img.img                              20480 /      1048576
+OK dpm_a                    dpm.img                                151552 /      4194304
+OK scp_a                    scp.img                                823296 /      6291456
+OK sspm_a                   sspm.img                               724992 /      1048576
+OK mcupm_a                  mcupm.img                              131072 /      1048576
+OK gz_a                     gz.img                                2695168 /     33554432
+OK lk_a                     lk.img                                2887680 /      5242880
+OK boot_a                   boot.img                             67108864 /     67108864
+OK vendor_boot_a            vendor_boot.img                      67108864 /     67108864
+OK dtbo_a                   dtbo.img                              3100672 /      8388608
+OK tee_a                    tee.img                                770048 /      5242880
+OK cdt_engineering_a        cdt_engineering.img                   1048576 /     20971520
+OK logo                     logo.bin                              8130048 /     33554432
+OK splash_odm               logo.bin                              8130048 /     33554432
+
+# download entries checked: 44
+# problems: 0
+
+# preserved from A.30 (no 3101 equivalent in OTA):
+#   preloader_k6789v1_64.bin, logo.bin, oplusreserve2.img
+#   NOTE: 3101 preloader_raw.img uses a different MMM container format
+#         and is NOT a drop-in replacement for the SPFT preloader bin.
+# deliberately NOT downloaded: super, userdata (safe scatter)
