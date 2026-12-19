@@ -2,8 +2,10 @@
 """Validate LibreMobile flashable images before any write to a device.
 
 Checks image magic, header version, payload sizes and optional SHA-256
-attestations. This is deliberately independent of the build scripts so a
-corrupted or truncated bundle cannot be flashed by accident.
+attestations. Also enforces the device partition map: every image must fit its
+`partition-size:*` and the bootloader's `max-download-size` before any write.
+This is deliberately independent of the build scripts so a corrupted or
+truncated bundle cannot be flashed by accident.
 
 Usage:
   validate-boot-image.py --boot FILE --vendor FILE [--rootfs FILE]
@@ -13,6 +15,7 @@ Usage:
 import argparse
 import hashlib
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -152,6 +155,96 @@ def check_signatures(paths: list[Path], pubkey: Path, fingerprint: str):
                 raise ValidationError(f"signature verification failed: {path.name}")
 
 
+def parse_getvars(path: Path) -> dict[str, str]:
+    """Parse `fastboot getvar all` output into a key/value map.
+
+    getvar keys themselves contain colons (`partition-size:boot_a`,
+    `slot-successful:a`), so split on the last ": " rather than the first colon.
+    """
+    values: dict[str, str] = {}
+    for raw in path.read_text(errors="replace").splitlines():
+        line = raw.strip().lstrip("(bootloader)").strip()
+        if not line or line.startswith(("finished.", "total time:", "FAILED", "OKAY")):
+            continue
+        if ": " in line:
+            key, value = line.rsplit(": ", 1)
+            values[key] = value.strip()
+    return values
+
+
+def to_int(value: str) -> int:
+    value = value.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", value):
+        return int(value, 16)
+    if re.fullmatch(r"[0-9a-fA-F]+", value):
+        return int(value, 16)  # fastboot reports bare hex sizes
+    if re.fullmatch(r"[0-9]+", value):
+        return int(value, 10)
+    raise ValidationError(f"unparseable numeric getvar value: {value!r}")
+
+
+def validate_partition_map(images: list[str], sizes: dict[str, str],
+                           max_download: str | None, getvars: Path | None,
+                           slot: str) -> dict:
+    """Assert every image fits its partition and the fastboot download limit.
+
+    `images` items are NAME=PATH. `sizes` maps NAME to a decimal/hex byte count.
+    When `getvars` is given, `partition-size:*` and `max-download-size` are read
+    from it and must agree with any explicit overrides (fail closed on conflict).
+    """
+    values = parse_getvars(getvars) if getvars else {}
+    if "max-download-size" in values:
+        derived = to_int(values["max-download-size"])
+        if max_download and to_int(max_download) != derived:
+            raise ValidationError("max-download-size override disagrees with getvar capture")
+        max_download = derived  # already an int; do not re-parse as bare hex
+    if not max_download:
+        raise ValidationError("max-download-size is unknown; refusing image-fit check")
+
+    download_limit = max_download if isinstance(max_download, int) else to_int(max_download)
+    if download_limit <= 0:
+        raise ValidationError("max-download-size is zero")
+    report: dict[str, dict] = {}
+    for spec in images:
+        if "=" not in spec:
+            raise ValidationError(f"bad --image spec {spec!r} (expected NAME=PATH)")
+        name, text = spec.split("=", 1)
+        path = Path(text)
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValidationError(f"{name}: missing or empty image {path}")
+        size = path.stat().st_size
+        partition = name
+        if values.get(f"has-slot:{name}", "no") == "yes":
+            partition = f"{name}_{slot}"
+        raw_size = sizes.get(partition) or values.get(f"partition-size:{partition}")
+        if not raw_size:
+            raise ValidationError(f"partition-size:{partition} is unknown")
+        part_bytes = to_int(raw_size)
+        if size > part_bytes:
+            raise ValidationError(
+                f"{name}: image is {size} bytes but {partition} is only {part_bytes} bytes")
+        if size > download_limit:
+            raise ValidationError(
+                f"{name}: image is {size} bytes but max-download-size is {download_limit}")
+        report[partition] = {"image_bytes": size, "partition_bytes": part_bytes,
+                             "max_download_bytes": download_limit}
+    return report
+
+
+def vbmeta_rollback_index(path: Path, avbtool: Path | None = None) -> int | None:
+    """Read the rollback index embedded in a vbmeta image via avbtool.py."""
+    if avbtool is None or not avbtool.is_file():
+        return None
+    result = subprocess.run(
+        [sys.executable, str(avbtool), "print_image", "--image", str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    if result.returncode != 0:
+        return None
+    match = re.search(r"^Rollback Index:\s*(\d+)", result.stdout, re.MULTILINE)
+    return int(match.group(1)) if match else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boot", type=Path, required=True)
@@ -160,7 +253,18 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256sums", type=Path)
     parser.add_argument("--pubkey", type=Path)
-    parser.add_argument("--fingerprint", default="53D33279DD306001CA3C4F0B58ED0D89A92ABAB3")
+    parser.add_argument("--fingerprint", default="54485FD232136704BB27AAF48A56867E194EE01A")
+    parser.add_argument("--getvars", type=Path, help="fastboot getvar all capture for image-fit checks")
+    parser.add_argument("--image", action="append", default=[], metavar="NAME=PATH",
+                        help="additional image to fit-check (repeatable)")
+    parser.add_argument("--partition-size", action="append", default=[], metavar="NAME=BYTES",
+                        help="explicit partition size (repeatable)")
+    parser.add_argument("--max-download-size", metavar="BYTES")
+    parser.add_argument("--slot", choices=("a", "b"), default="a")
+    parser.add_argument("--vbmeta", type=Path, help="vbmeta image to check rollback index")
+    parser.add_argument("--rollback-index-current", metavar="N")
+    parser.add_argument("--avbtool", type=Path,
+                        default=Path(__file__).resolve().parent.parent / "android/avb/avbtool.py")
     args = parser.parse_args()
 
     try:
@@ -177,6 +281,37 @@ def main() -> int:
                 signed.append(args.rootfs)
             check_signatures(signed, args.pubkey, args.fingerprint)
             info["signatures"] = "verified"
+
+        # Partition-map / image-fit preflight: always fail closed.
+        sizes = {}
+        for item in args.partition_size:
+            if "=" not in item:
+                raise ValidationError(f"bad --partition-size spec {item!r}")
+            key, value = item.split("=", 1)
+            sizes[key] = str(to_int(value))
+        images = list(args.image)
+        if args.getvars:
+            # The boot and vendor images are always part of a flash; add them
+            # unless the caller supplied explicit names already.
+            names = {item.split("=", 1)[0] for item in images if "=" in item}
+            if "boot" not in names:
+                images.append(f"boot={args.boot}")
+            if "vendor_boot" not in names:
+                images.append(f"vendor_boot={args.vendor}")
+        if images:
+            info["partition_map"] = validate_partition_map(
+                images, sizes, args.max_download_size, args.getvars, args.slot)
+
+        if args.vbmeta:
+            index = vbmeta_rollback_index(args.vbmeta, args.avbtool)
+            if index is not None:
+                info["vbmeta_rollback_index"] = index
+                if args.rollback_index_current is not None:
+                    current = to_int(args.rollback_index_current)
+                    if index > current:
+                        raise ValidationError(
+                            f"irreversible AVB rollback-index raise {current} -> {index}; "
+                            "refusing without explicit operator acknowledgement")
         print(json.dumps(info, indent=2))
         print("✔ Image validation passed")
         return 0

@@ -83,6 +83,11 @@ ensure_fhs_links() {
 
 # 3. Base Packages Bootstrap
 stage_minimal_base() {
+    # Fail closed for release builds: a busybox-only tree has no compositor, no
+    # IME and no real libc. It can only exist in an explicitly opted-in dev build.
+    if [ "$BUILD_MODE" = "release" ]; then
+        die "REFUSED: minimal busybox userspace cannot be a release rootfs (no compositor/IME/libc/init). Set LRD_BUILD_MODE=dev for an explicit NON-RELEASE test build."
+    fi
     local busybox="${SCRIPT_DIR}/base/arm64-busybox"
     [ -x "$busybox" ] || die "Vendored ARM64 busybox base missing: $busybox"
     warn "Building an EXPLICIT minimal busybox userspace (no mmdebstrap)."
@@ -106,6 +111,26 @@ EOF
     echo 'root:x:0:' > "${STAGE_DIR}/etc/group"
 }
 
+# --- Build mode: `release` (default, fail-closed) vs explicit `dev` -------------
+# The minimal busybox userspace is a DEVELOPMENT AID ONLY. It has no compositor,
+# no IME and no real libc, and is NEVER a shippable release artifact. Absence of
+# LRD_BASE_ROOTFS must NOT silently select it for a release build.
+BUILD_MODE="${LRD_BUILD_MODE:-release}"
+case "$BUILD_MODE" in
+  release|dev) ;;
+  *) die "LRD_BUILD_MODE must be 'release' or 'dev' (got: '$BUILD_MODE')" ;;
+esac
+# Legacy explicit dev switches; these are the only way to opt into the hollow base.
+if [ "${LRD_DEV_MODE:-0}" = "1" ] || [ "${LRD_ALLOW_MINIMAL:-0}" = "1" ]; then
+  BUILD_MODE="dev"
+fi
+STAGED_USERSPACE=0
+if [ "$BUILD_MODE" = "release" ]; then
+  say "Build mode: RELEASE — hollow/minimal rootfs is rejected (fail-closed)."
+else
+  warn "Build mode: DEV — minimal busybox fallback permitted; this is NOT a release artifact."
+fi
+
 BASE_MODE="minimal-busybox"
 if [ -n "${LRD_BASE_ROOTFS:-}" ]; then
     # A real, pinned arm64 userspace prepared by mmdebstrap (variant=extract).
@@ -122,6 +147,20 @@ if [ -n "${LRD_BASE_ROOTFS:-}" ]; then
     [ -f "$LRD_BASE_ROOTFS/bin/dash" ] || [ -f "$LRD_BASE_ROOTFS/bin/bash" ] || \
         die "LRD_BASE_ROOTFS has no real shell"
     say "[2/6] Using prepared ARM64 Debian base: $LRD_BASE_ROOTFS"
+    case "$LRD_BASE_ROOTFS" in
+      */build/arm64-userspace/rootfs|*/build/arm64-userspace/rootfs/)
+        say "      Detected STAGED arm64 userspace (build/arm64-userspace/rootfs)."
+        STAGED_USERSPACE=1 ;;
+    esac
+    # A real Debian base has /bin /sbin /lib as symlinks into /usr. The stage
+    # skeleton above pre-created them as directories; drop those empty dirs so
+    # the base symlinks can be copied verbatim instead of failing the build.
+    for d in bin sbin lib lib64; do
+        if [ -L "${LRD_BASE_ROOTFS}/${d}" ] && [ -d "${STAGE_DIR}/${d}" ] && \
+           [ -z "$(ls -A "${STAGE_DIR}/${d}" 2>/dev/null)" ]; then
+            rmdir "${STAGE_DIR}/${d}"
+        fi
+    done
     cp -a "${LRD_BASE_ROOTFS}/." "${STAGE_DIR}/"
     BASE_MODE="debian-arm64-extracted"
     mkdir -p "${STAGE_DIR}/usr/share/doc/libremobile"
@@ -130,6 +169,10 @@ ARM64 userspace extracted from Debian bookworm pinned snapshot
 ${DEBIAN_SNAPSHOT}
 Source: ${DEBIAN_MIRROR}
 Prepared via LRD_BASE_ROOTFS; no maintainer scripts were run on the host.
+Staged userspace: ${STAGED_USERSPACE} (1 = build/arm64-userspace/rootfs)
+Build mode: ${BUILD_MODE}
+NOTE: presence of a compositor/IME in this tree does NOT imply working hardware
+acceleration or a booted GUI on the target. See docs/STATUS.md and POST_MORTEM.md.
 EOF
     cp "${REPO_ROOT}/build/arm64-base-packages.txt" \
         "${STAGE_DIR}/usr/share/doc/libremobile/base-packages.txt"
@@ -145,7 +188,7 @@ if [ -x "$MMDEBSTRAP" ] && [ "${FAST_STAGE:-0}" -ne 1 ]; then
         --variant=essential \
         --aptopt='Acquire::Check-Valid-Until "false";' \
         --aptopt='Acquire::Retries "3";' \
-        --include="dash,bash,python3-minimal,systemd,systemd-sysv,udev,dbus,nftables,unbound,wireguard-tools,iproute2" \
+        --include="dash,bash,python3-minimal,systemd,systemd-sysv,udev,dbus,nftables,unbound,wireguard-tools,iproute2,phoc,phosh,cage,squeekboard,wvkbd,pipewire,pipewire-pulse,wireplumber,libinput,libinput-bin" \
         "$DEBIAN_SUITE" \
         "$STAGE_DIR" \
         "$DEBIAN_MIRROR" 2>/dev/null; then
@@ -611,6 +654,73 @@ cat << 'EOF' > "${STAGE_DIR}/etc/fstab"
 tmpfs           /tmp       tmpfs  defaults,nosuid,nodev         0 0
 EOF
 
+# 8b. RELEASE FAIL-CLOSED GATE --------------------------------------------------
+# A release rootfs must be a real userspace, not a hollow busybox shell. We check
+# the staged tree before generating the image. Optional stack members (pipewire,
+# libinput) are reported truthfully: absent means absent, never fabricated.
+verify_release_rootfs() {
+    local init_path="" sh_path="" libc="" comp="" ime=""
+    local p b missing_list="" missing_json=""
+    local pipewire_st="absent" libinput_st="absent" units_st="absent"
+    mark_missing() {
+        [ -n "$missing_list" ] && missing_list+=", "
+        missing_list+="$1"
+        [ -n "$missing_json" ] && missing_json+=","
+        missing_json+="\"${1//\"/\\\"}\""
+    }
+
+    for p in sbin/init usr/sbin/init lib/systemd/systemd usr/lib/systemd/systemd; do
+        [ -e "${STAGE_DIR}/${p}" ] && { init_path="$p"; break; }
+    done
+    [ -n "$init_path" ] || mark_missing "/sbin/init"
+
+    for p in bin/sh usr/bin/sh; do
+        [ -e "${STAGE_DIR}/${p}" ] && { sh_path="$p"; break; }
+    done
+    [ -n "$sh_path" ] || mark_missing "/bin/sh"
+
+    for p in lib/aarch64-linux-gnu/libc.so.6 usr/lib/aarch64-linux-gnu/libc.so.6 \
+             lib/libc.so.6 usr/lib/libc.so.6; do
+        [ -e "${STAGE_DIR}/${p}" ] && { libc="$p"; break; }
+    done
+    [ -n "$libc" ] || mark_missing "libc.so.6"
+
+    for b in phoc phosh cage; do
+        if [ -e "${STAGE_DIR}/usr/bin/$b" ] || [ -e "${STAGE_DIR}/usr/libexec/$b" ]; then
+            comp="$b"; break
+        fi
+    done
+    [ -n "$comp" ] || mark_missing "compositor (phoc/phosh/cage)"
+
+    for b in squeekboard wvkbd; do
+        if [ -e "${STAGE_DIR}/usr/bin/$b" ] || [ -e "${STAGE_DIR}/usr/libexec/$b" ]; then
+            ime="$b"; break
+        fi
+    done
+    [ -n "$ime" ] || mark_missing "IME (squeekboard/wvkbd)"
+
+    [ -e "${STAGE_DIR}/usr/bin/pipewire" ] && pipewire_st="present"
+    find "${STAGE_DIR}/usr/bin" "${STAGE_DIR}/usr/sbin" -maxdepth 1 \
+         \( -name 'libinput' -o -name 'libinput-bin' \) 2>/dev/null | grep -q . && libinput_st="present"
+    if find "${STAGE_DIR}/etc/systemd" "${STAGE_DIR}/lib/systemd" -name '*.service' \
+           2>/dev/null | grep -q .; then units_st="present"; fi
+
+    RELEASE_GATE_JSON="{\"init\":\"$init_path\",\"shell\":\"$sh_path\",\"libc\":\"$libc\",\"compositor\":\"$comp\",\"ime\":\"$ime\",\"pipewire\":\"$pipewire_st\",\"libinput\":\"$libinput_st\",\"systemd_units\":\"$units_st\",\"missing\":[${missing_json}]}"
+
+    if [ -n "$missing_list" ]; then
+        warn "Release gate: missing mandatory components: $missing_list"
+        if [ "$BUILD_MODE" = "release" ]; then
+            die "RELEASE FAIL-CLOSED: rootfs lacks mandatory components ($missing_list). An init-less, shell-less, libc-less, compositor-less or IME-less tree is NOT shippable. Use LRD_BUILD_MODE=dev for an explicit NON-RELEASE test build."
+        fi
+    else
+        say "Release gate passed: init=$init_path shell=$sh_path libc=$libc compositor=$comp ime=$ime"
+    fi
+    [ "$pipewire_st" = "present" ] || warn "pipewire absent from staged userspace (declared absent — not fabricated)."
+    [ "$libinput_st" = "present" ] || warn "libinput absent from staged userspace (declared absent — not fabricated)."
+    say "Stack report: pipewire=$pipewire_st libinput=$libinput_st systemd_units=$units_st"
+}
+verify_release_rootfs
+
 # 9. Deterministic Ext4 Compilation
 say "[6/6] Generating bit-for-bit deterministic ext4 filesystem (${ROOTFS_IMG})..."
 rm -f "$ROOTFS_IMG"
@@ -660,6 +770,10 @@ cat << EOF > "${OUTPUT_DIR}/build-manifest.json"
   "version": "1.0.0",
   "architecture": "arm64",
   "userspace_base": "${BASE_MODE}",
+  "build_mode": "${BUILD_MODE}",
+  "release_artifact": $([ "$BUILD_MODE" = "release" ] && echo true || echo false),
+  "staged_userspace": ${STAGED_USERSPACE},
+  "release_gate": ${RELEASE_GATE_JSON:-null},
   "license": "GPL-3.0",
   "rootfs_image": "$(basename "$ROOTFS_IMG")",
   "rootfs_sha256": "$(awk '{print $1}' "$(basename "$ROOTFS_IMG").sha256")",
@@ -682,5 +796,8 @@ echo -e "${GREEN}===============================================================
 echo -e "Image Path:    $ROOTFS_IMG ($IMG_SIZE)"
 echo -e "SHA256:        $(cat "${ROOTFS_IMG}.sha256")"
 echo -e "Manifest:      ${OUTPUT_DIR}/build-manifest.json"
-echo -e "Blobs:         0 (100% Free Software — Zero Vendor Blobs Included)"
+echo -e "Build mode:    ${BUILD_MODE} (release_artifact=$([ "$BUILD_MODE" = "release" ] && echo true || echo false))"
+echo -e "Release gate:  ${RELEASE_GATE_JSON:-not-run}"
+echo -e "Blobs in rootfs: 0 vendor blobs (rootfs only; boot/vendor_boot still carry stock blobs — see docs/STATUS.md)"
+warn "A compositor/IME in the image does NOT prove working GPU/hardware on the target. See docs/STATUS.md."
 echo ""

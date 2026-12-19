@@ -9,7 +9,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ACTION="${1:-sign}"
 RELEASE_DIR="${2:-${REPO_ROOT}/dist-release}"
 export GNUPGHOME="${GNUPGHOME:-${REPO_ROOT}/keys/gnupg}"
-RELEASE_KEY="${RELEASE_KEY:-53D33279DD306001CA3C4F0B58ED0D89A92ABAB3}"
+RELEASE_KEY="${RELEASE_KEY:-54485FD232136704BB27AAF48A56867E194EE01A}"
 
 artifacts=(
     "release-manifest.json"

@@ -15,7 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOG = REPO_ROOT / "keys" / "transparency.log"
 PUBKEY = REPO_ROOT / "keys" / "release.pub"
-FINGERPRINT = "53D33279DD306001CA3C4F0B58ED0D89A92ABAB3"
+FINGERPRINT = "54485FD232136704BB27AAF48A56867E194EE01A"
 
 
 def canonical(entry: dict) -> bytes:

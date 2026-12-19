@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# LibreMobile OS — Universal Factory Fastboot Installer
+# LibreMobile OS — Universal Factory Fastboot Installer (fail-closed)
 # Spec compliance: LibreDroid System Design v0.1 §2, §3, §15, §16
 #
 # Target Architectures: MediaTek MT6789 (Helio G99)
 # Supported Devices:
 #   - Volla Phone X23 (vidofnir) [Tier 1]
 #   - OnePlus Pad Go (OP5DA6L1 / OPD2304 / ossi) [Tier 2]
+#
+# SAFETY MODEL (see docs/POST_MORTEM.md):
+#   * A successful write is NOT a successful boot. This script never claims one.
+#   * The slot chosen by installer/bare-metal-safety-guard.sh is honoured.
+#   * A/B flags, userdata filesystem, partition map and AVB rollback state are
+#     checked by scripts/preflash-preflight.sh BEFORE any write.
+#   * The freshly written slot is unverified: it is never set_active and `misc`
+#     is never cleared without separate verified-boot proof.
+#   * Dry-run uses REAL images, fails closed on validation errors, and labels
+#     all simulated output NON-EVIDENCE. It cannot satisfy any evidence gate.
 # ==============================================================================
 set -euo pipefail
 
@@ -19,14 +29,18 @@ NC='\033[0m'
 
 say() { echo -e "${CYAN}::${NC} $*"; }
 ok()  { echo -e "${GREEN}✔${NC} $*"; }
-warn(){ echo -e "${YELLOW}!!${NC} $*"; }
+warn(){ echo -e "${YELLOW}!!${NC} $*" >&2; }
 die() { echo -e "${RED}xx [ERROR]${NC} $*" >&2; exit 1; }
 
 CLEANUP_DIRS=()
+CLEANUP_FILES=()
 cleanup() {
-    local d
+    local d f
+    for f in "${CLEANUP_FILES[@]:-}"; do
+        [ -n "$f" ] && rm -f "$f"
+    done
     for d in "${CLEANUP_DIRS[@]:-}"; do
-        if [ -n "$d" ]; then rm -rf "$d"; fi
+        [ -n "$d" ] && rm -rf "$d"
     done
     return 0
 }
@@ -35,6 +49,8 @@ trap cleanup EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 DIST_DIR="${REPO_ROOT}/dist-release"
+PREFLIGHT="${SCRIPT_DIR}/preflash-preflight.sh"
+VALIDATOR="${SCRIPT_DIR}/validate-boot-image.py"
 
 # Default flags
 DRY_RUN=false
@@ -45,22 +61,31 @@ WIPE_USERDATA=false
 BOTH_SLOTS=false
 SSH_KEY_FILE=""
 INIT_PASSWORD="${LRD_PASSWORD:-}"
+GETVARS_FILE=""
+SET_ACTIVE_AFTER_VERIFY=false
+TARGET_SLOT_ENV="${LRD_TARGET_SLOT_ENV:-/tmp/libredroid_target_slot.env}"
+SIM_FSTYPE="${LRD_SIM_FSTYPE:-}"
 
 show_help() {
     cat << EOF
-LibreMobile OS — Universal Factory Fastboot Installer
+LibreMobile OS — Universal Factory Fastboot Flasher
 Usage: $(basename "$0") [options]
 
 Options:
   --device <codename>   Specify device codename (vidofnir, OP5DA6L1)
-  --slot <a|b>          Explicitly target slot A or B (default: auto-detected active)
-  --both-slots          Install boot/vendor_boot/vbmeta + rootfs to BOTH slots a and b
-  --dry-run             Simulate flash execution without touching hardware
-  --force               Bypass safety confirmation prompts
-  --wipe-userdata       Required to install rootfs.img into userdata (ERASES user data)
+  --slot <a|b>          Explicitly target slot A or B (must match safety guard)
+  --dry-run             Simulate with REAL images; fails closed; NON-EVIDENCE only
+  --both-slots          Dry-run only: simulate both slots (real mode refuses)
+  --getvars <file>      Offline 'fastboot getvar all' capture (dry-run only)
+  --force               DEPRECATED: no longer bypasses safety prompts
+  --wipe-userdata       Required to install rootfs.img into userdata (ERASES data)
   --ssh-key <pubkey>    Authorize an SSH public key for user 'lrd' on first boot
-  --password <pw>       Set initial password for user 'lrd' (min 6 chars; prompt/auto if omitted)
+  --password <pw>       Set initial password for user 'lrd' (min 6 chars)
+  --set-active-after-verify  Requires a verified-boot proof for the exact boot hash
   --help                Show this message
+
+Safety gate (real mode): installer/bare-metal-safety-guard.sh must have written
+/tmp/libredroid_target_slot.env with a complete, hashed partition backup.
 EOF
 }
 
@@ -68,105 +93,137 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --device) TARGET_DEVICE="$2"; shift 2 ;;
         --slot)   TARGET_SLOT="$2"; shift 2 ;;
-        --both-slots) BOTH_SLOTS=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
+        --getvars) GETVARS_FILE="$2"; shift 2 ;;
         --force)  FORCE=true; shift ;;
+        --both-slots) BOTH_SLOTS=true; shift ;;
         --wipe-userdata) WIPE_USERDATA=true; shift ;;
         --ssh-key) SSH_KEY_FILE="$2"; shift 2 ;;
         --password) INIT_PASSWORD="$2"; shift 2 ;;
+        --set-active-after-verify) SET_ACTIVE_AFTER_VERIFY=true; shift ;;
         --help)   show_help; exit 0 ;;
         *) die "Unknown option: $1 (see --help)" ;;
     esac
 done
 
 echo -e "${CYAN}======================================================================${NC}"
-echo -e "${CYAN}   LibreMobile OS — Universal Factory Fastboot Flasher (1.0-RC)      ${NC}"
+echo -e "${CYAN}   LibreMobile OS — Factory Fastboot Flasher (fail-closed)             ${NC}"
 echo -e "${CYAN}======================================================================${NC}"
 
-# 1. Dependency checks
-if ! command -v fastboot >/dev/null 2>&1; then
-    die "'fastboot' CLI tool is required but not installed (sudo apt install android-tools-fastboot)."
+if [ "$DRY_RUN" = true ]; then
+    warn "DRY-RUN: all simulated device output below is NON-EVIDENCE. No write occurs."
+else
+    warn "A successful flash writes bytes; it does NOT prove the OS boots."
 fi
 
-# 2. Hardware Detection
-say "[1/5] Detecting connected fastboot device..."
-DETECTED_SERIAL=""
-DETECTED_PRODUCT=""
-IS_UNLOCKED=""
-CURRENT_SLOT=""
-
-if [ "$DRY_RUN" = true ] && [ -n "$TARGET_DEVICE" ]; then
-    DETECTED_SERIAL="SIMULATED_FASTBOOT_DEVICE_001"
-    DETECTED_PRODUCT="$TARGET_DEVICE"
-    IS_UNLOCKED="yes"
-    CURRENT_SLOT="${TARGET_SLOT:-a}"
-    say "Simulating fastboot probe for device: ${TARGET_DEVICE} on slot ${CURRENT_SLOT}"
-else
-    DEVICE_LINE=$(fastboot devices | head -n 1 || true)
-    if [ -z "$DEVICE_LINE" ]; then
-        if [ "$DRY_RUN" = true ]; then
-            DETECTED_SERIAL="SIMULATED_SERIAL_DEFAULT"
-            DETECTED_PRODUCT="${TARGET_DEVICE:-vidofnir}"
-            IS_UNLOCKED="yes"
-            CURRENT_SLOT="${TARGET_SLOT:-a}"
-            say "No physical USB device attached; proceeding under dry-run simulation."
-        else
-            die "No device detected in fastboot mode. Connect device via USB and hold Volume Down + Power."
-        fi
+# --force can no longer suppress a prompt; --both-slots can remove the failsafe.
+if [ "$FORCE" = true ]; then
+    if [ "$DRY_RUN" = true ]; then
+        warn "--force is ignored (dry-run is already non-interactive)."
     else
-        DETECTED_SERIAL=$(echo "$DEVICE_LINE" | awk '{print $1}')
-        say "Found fastboot device: ${BOLD}${DETECTED_SERIAL}${NC}"
-        DETECTED_PRODUCT=$(fastboot getvar product 2>&1 | grep "product:" | awk '{print $2}' || true)
-        IS_UNLOCKED=$(fastboot getvar unlocked 2>&1 | grep "unlocked:" | awk '{print $2}' || true)
-        CURRENT_SLOT=$(fastboot getvar current-slot 2>&1 | grep "current-slot:" | awk '{print $2}' || true)
+        warn "--force no longer bypasses safety prompts; confirmation is mandatory."
     fi
 fi
+if [ "$BOTH_SLOTS" = true ] && [ "$DRY_RUN" = false ]; then
+    die "--both-slots is refused in real mode: flashing both slots removes the A/B failsafe (POST_MORTEM #4)."
+fi
+
+# 1. Dependency checks
+for tool in fastboot python3; do
+    command -v "$tool" >/dev/null 2>&1 || die "'$tool' is required but not installed."
+done
+[ -x "$PREFLIGHT" ] || die "Missing preflight gate: $PREFLIGHT"
+[ -f "$VALIDATOR" ] || die "Missing image validator: $VALIDATOR"
+
+# ---------------------------------------------------------------------------
+# 2. Resolve the target slot. The safety guard's decision is authoritative.
+# ---------------------------------------------------------------------------
+GUARD_SLOT=""
+if [ -f "$TARGET_SLOT_ENV" ]; then
+    raw_guard=$(grep -E '^(SLOT|TARGET_SLOT)=' "$TARGET_SLOT_ENV" | tail -n 1 | sed -E 's/^(SLOT|TARGET_SLOT)=//' | tr -d '\r"' | tr '[:upper:]' '[:lower:]')
+    raw_guard="${raw_guard#system_}"
+    [[ "$raw_guard" =~ ^[ab]$ ]] || die "Invalid slot '$raw_guard' in $TARGET_SLOT_ENV."
+    GUARD_SLOT="$raw_guard"
+    ok "Safety-guard target slot honoured: _${GUARD_SLOT}"
+fi
+if [ -n "$TARGET_SLOT" ] && [ -n "$GUARD_SLOT" ] && [ "$TARGET_SLOT" != "$GUARD_SLOT" ]; then
+    die "Requested --slot ${TARGET_SLOT} conflicts with safety-guard slot _${GUARD_SLOT}."
+fi
+
+# Capture the device partition map once; reused by preflight and the validator.
+TMP_CAPTURE=$(mktemp)
+CLEANUP_FILES+=("$TMP_CAPTURE")
+if [ "$DRY_RUN" = false ]; then
+    fastboot devices | grep -q "fastboot" || die "No device detected in fastboot mode."
+    fastboot getvar all > "$TMP_CAPTURE" 2>&1 || warn "fastboot getvar all returned non-zero; the captured map must still parse."
+elif [ -n "$GETVARS_FILE" ]; then
+    [ -f "$GETVARS_FILE" ] || die "getvars capture not found: $GETVARS_FILE"
+    cp "$GETVARS_FILE" "$TMP_CAPTURE"
+    warn "Using offline getvar capture (dry-run only): results are NON-EVIDENCE."
+else
+    : > "$TMP_CAPTURE"  # preflight --emit-getvars fills this
+fi
+
+gv_get() {
+    local key="$1" file="$2"
+    sed -n "s/^(bootloader)[[:space:]]*${key}:[[:space:]]*//p" "$file" | head -n 1
+}
+
+CURRENT_SLOT=""
+if [ -s "$TMP_CAPTURE" ]; then
+    CURRENT_SLOT=$(gv_get "current-slot" "$TMP_CAPTURE" | tr -d '\r')
+fi
+if [ -z "$CURRENT_SLOT" ]; then
+    CURRENT_SLOT="NON_EVIDENCE_SIMULATED"
+    [ "$DRY_RUN" = true ] || die "Could not read current-slot from the device."
+fi
+
+SLOT="${GUARD_SLOT:-$TARGET_SLOT}"
+if [ -z "$SLOT" ]; then
+    if [ "$DRY_RUN" = true ]; then
+        SLOT="a"
+    else
+        case "$CURRENT_SLOT" in
+            a) SLOT="b" ;;
+            b) SLOT="a" ;;
+            *) die "Unexpected current-slot '$CURRENT_SLOT'; cannot select a safe fallback." ;;
+        esac
+    fi
+fi
+[[ "$SLOT" =~ ^[ab]$ ]] || die "Invalid target slot '$SLOT'."
 
 # Canonicalize codename
-CODENAME="${TARGET_DEVICE:-$DETECTED_PRODUCT}"
+CODENAME="${TARGET_DEVICE:-$(gv_get product "$TMP_CAPTURE")}"
 case "$CODENAME" in
     vidofnir|X23|volla_x23) CODENAME="vidofnir" ;;
     OP5DA6L1|OPD2304|ossi|oneplus_pad_go) CODENAME="OP5DA6L1" ;;
+    "") CODENAME="vidofnir"; warn "No codename supplied; assuming vidofnir for simulation (NON-EVIDENCE)." ;;
     *) warn "Unrecognized codename: '$CODENAME'. Will validate against support matrix." ;;
 esac
+ok "Hardware: ${CODENAME} | target slot: _${SLOT} | current slot: ${CURRENT_SLOT}"
 
-# Slot selection
-SLOT="${TARGET_SLOT:-$CURRENT_SLOT}"
-[ -z "$SLOT" ] && SLOT="a"
-ok "Hardware: ${CODENAME} | Slot: _${SLOT} | Serial: ${DETECTED_SERIAL}"
-
-# 3. Support Matrix & Bootloader Unlock Check
-say "[2/5] Enforcing LibreMobile support matrix..."
-if [ "$IS_UNLOCKED" != "yes" ] && [ "$DRY_RUN" = false ]; then
+# Bootloader unlock check (skipped only for the transparent simulation).
+IS_UNLOCKED=$(gv_get "unlocked" "$TMP_CAPTURE")
+if [ "$DRY_RUN" = false ] && [ "$IS_UNLOCKED" != "yes" ]; then
     die "Bootloader is LOCKED. Unlock device first:\n    fastboot flashing unlock\n    (confirm on physical screen)"
 fi
 
-SUPPORT_SCRIPT=""
-for candidate in "${SCRIPT_DIR}/lrd-support-matrix.py" "${REPO_ROOT}/scripts/lrd-support-matrix.py"; do
-    [ -f "$candidate" ] && SUPPORT_SCRIPT="$candidate" && break
-done
-BOOT_ARTIFACT_FOUND=0
-for candidate_boot in "${DIST_DIR}/${CODENAME}/boot.img" "${DIST_DIR}/boot-${CODENAME}-libremobile.img" "${SCRIPT_DIR}/boot.img"; do
-    [ -f "$candidate_boot" ] && BOOT_ARTIFACT_FOUND=1 && break
-done
-if [ -n "$SUPPORT_SCRIPT" ]; then
+SUPPORT_SCRIPT="${LRD_SUPPORT_MATRIX:-${SCRIPT_DIR}/lrd-support-matrix.py}"
+if [ -f "$SUPPORT_SCRIPT" ]; then
     MATRIX_ARGS=(--codename "$CODENAME" --unlocked)
-    [ "$BOOT_ARTIFACT_FOUND" -eq 1 ] && MATRIX_ARGS+=(--has-boot-artifact)
-    if ! python3 "$SUPPORT_SCRIPT" "${MATRIX_ARGS[@]}"; then
+    # The boot artifact is detected below during image resolution; check the
+    # canonical locations now so the matrix sees the real bundle.
+    for candidate in "${DIST_DIR}/${CODENAME}/boot.img" "${DIST_DIR}/boot-${CODENAME}-libremobile.img" "${SCRIPT_DIR}/boot.img"; do
+        [ -s "$candidate" ] && MATRIX_ARGS+=(--has-boot-artifact) && break
+    done
+    python3 "$SUPPORT_SCRIPT" "${MATRIX_ARGS[@]}" >/dev/null || \
         die "Device failed LibreMobile hardware support matrix check."
-    fi
+    ok "Device checked against the support matrix (tier from device profile)."
 fi
-ok "Device checked against the support matrix (tier from device profile)."
 
-# 4. Resolve Image Artifacts
-say "[3/5] Verifying partition image artifacts..."
-# Search in dist-release, halium-vidofnir, or output folders
-BOOT_IMG=""
-VENDOR_BOOT_IMG=""
-ROOTFS_IMG=""
-
-# A bundled flash.sh lives in the extracted <device>/ directory next to its
-# images; an in-tree flash.sh uses dist-release/. Check the bundle first.
+# ---------------------------------------------------------------------------
+# 3. Resolve REAL image artifacts. No fabricated/empty images in dry-run.
+# ---------------------------------------------------------------------------
 CANDIDATE_BOOTS=(
     "${SCRIPT_DIR}/boot.img"
     "${DIST_DIR}/${CODENAME}/boot.img"
@@ -174,7 +231,6 @@ CANDIDATE_BOOTS=(
     "/tmp/dist-boot-${CODENAME}/boot-${CODENAME}-libremobile.img"
     "${REPO_ROOT}/halium-vidofnir/partitions/boot.img"
 )
-
 CANDIDATE_VBOOTS=(
     "${SCRIPT_DIR}/vendor_boot.img"
     "${DIST_DIR}/${CODENAME}/vendor_boot.img"
@@ -182,82 +238,74 @@ CANDIDATE_VBOOTS=(
     "/tmp/dist-boot-${CODENAME}/vendor_boot-${CODENAME}-libremobile.img"
     "${REPO_ROOT}/halium-vidofnir/partitions/vendor_boot.img"
 )
-
-for b in "${CANDIDATE_BOOTS[@]}"; do
-    if [ -f "$b" ]; then BOOT_IMG="$b"; break; fi
-done
-
-for vb in "${CANDIDATE_VBOOTS[@]}"; do
-    if [ -f "$vb" ]; then VENDOR_BOOT_IMG="$vb"; break; fi
-done
-
 CANDIDATE_ROOTFS=(
     "${SCRIPT_DIR}/rootfs.img"
     "${DIST_DIR}/libremobile-arm64-generic.img"
     "${REPO_ROOT}/output/libremobile-arm64-generic.img"
     "/tmp/dist-rootfs/libremobile-arm64-generic.img"
 )
-for r in "${CANDIDATE_ROOTFS[@]}"; do
-    if [ -f "$r" ]; then ROOTFS_IMG="$r"; break; fi
-done
+BOOT_IMG=""; VENDOR_BOOT_IMG=""; ROOTFS_IMG=""
+for b in "${CANDIDATE_BOOTS[@]}"; do [ -s "$b" ] && BOOT_IMG="$b" && break; done
+for vb in "${CANDIDATE_VBOOTS[@]}"; do [ -s "$vb" ] && VENDOR_BOOT_IMG="$vb" && break; done
+for r in "${CANDIDATE_ROOTFS[@]}"; do [ -s "$r" ] && ROOTFS_IMG="$r" && break; done
+[ -n "$BOOT_IMG" ] || die "Required boot image not found (dist-release). Run scripts/package-libremobile-release.sh first."
+[ -n "$VENDOR_BOOT_IMG" ] || die "Required vendor_boot image not found. Run scripts/package-libremobile-release.sh first."
 
 VBMETA_IMG=""
 for vm in "${SCRIPT_DIR}/vbmeta.img" "${DIST_DIR}/vbmeta-${CODENAME}.img"; do
-    if [ -f "$vm" ]; then VBMETA_IMG="$vm"; break; fi
+    [ -s "$vm" ] && VBMETA_IMG="$vm" && break
 done
-if [ -z "$VBMETA_IMG" ] && [ "$DRY_RUN" = true ]; then
-    VBMETA_IMG="/tmp/simulated_vbmeta.img"
-    : > "$VBMETA_IMG"
-    warn "No vbmeta image found; dry-run uses a simulated vbmeta."
-elif [ -z "$VBMETA_IMG" ]; then
-    die "Required vbmeta image not found. Run 'scripts/package-libremobile-release.sh' first."
-fi
-
-# If images don't exist yet, we can trigger builder if dry-run or warn
-if [ -z "$BOOT_IMG" ] || [ -z "$VENDOR_BOOT_IMG" ]; then
-    if [ "$DRY_RUN" = true ]; then
-        BOOT_IMG="/tmp/simulated_boot.img"
-        VENDOR_BOOT_IMG="/tmp/simulated_vendor_boot.img"
-        touch "$BOOT_IMG" "$VENDOR_BOOT_IMG"
-        say "Created mock boot images for dry-run validation."
-    else
-        die "Required boot images not found. Run 'scripts/package-libremobile-release.sh' first."
-    fi
-fi
+[ -n "$VBMETA_IMG" ] || die "Required vbmeta image not found. Run scripts/package-libremobile-release.sh first."
 
 ok "boot_${SLOT} image:        ${BOOT_IMG}"
 ok "vendor_boot_${SLOT} image: ${VENDOR_BOOT_IMG}"
+ok "vbmeta_${SLOT} image:      ${VBMETA_IMG}"
 
-# Validate magic/header/size/hashes before any device write.
-VALIDATOR=""
-for validator in "$SCRIPT_DIR/validate-boot-image.py" "${REPO_ROOT}/scripts/validate-boot-image.py"; do
-    if [ -f "$validator" ]; then VALIDATOR="$validator"; break; fi
-done
-VAL_ARGS=()
+# ---------------------------------------------------------------------------
+# 4. Preflight: slot flags, fallback OS, partition map, f2fs, AVB state.
+# ---------------------------------------------------------------------------
+say "[1/5] Running fail-closed pre-flight gate..."
+PRE_OUT=$(mktemp)
+CLEANUP_FILES+=("$PRE_OUT")
+PRE_ARGS=(--device "$CODENAME" --slot "$SLOT" --out "$PRE_OUT"
+          --image "boot=$BOOT_IMG" --image "vendor_boot=$VENDOR_BOOT_IMG"
+          --image "vbmeta=$VBMETA_IMG" --vbmeta "$VBMETA_IMG")
+if [ "$DRY_RUN" = true ]; then
+    PRE_ARGS+=(--dry-run --emit-getvars "$TMP_CAPTURE")
+    [ -n "$SIM_FSTYPE" ] && PRE_ARGS+=(--simulate-fstype "$SIM_FSTYPE")
+elif [ -s "$TMP_CAPTURE" ]; then
+    PRE_ARGS+=(--getvars "$TMP_CAPTURE")
+fi
+bash "$PREFLIGHT" "${PRE_ARGS[@]}" || die "Pre-flight gate failed; no device write is permitted."
+PF_VALUE() { sed -n "s/^$1=//p" "$PRE_OUT" | head -n 1; }
+USERDATA_FSTYPE=$(PF_VALUE USERDATA_FSTYPE)
+ROLLBACK_NOW=$(PF_VALUE ROLLBACK_INDEX_CURRENT)
+[ "$USERDATA_FSTYPE" = f2fs ] || [ "$USERDATA_FSTYPE" = ext4 ] || die "Unresolved userdata filesystem from preflight."
+ok "Preflight PASS: userdata=${USERDATA_FSTYPE}, rollback-index=${ROLLBACK_NOW}"
+
+# ---------------------------------------------------------------------------
+# 5. Validate image internals, SHA-256 attestations, signatures and image fit.
+#    Fail closed in EVERY mode, including dry-run.
+# ---------------------------------------------------------------------------
+say "[2/5] Validating images (magic, headers, SHA-256, signatures, image fit)..."
 sum_file=""
-for s in "$SCRIPT_DIR/SHA256SUMS" "$DIST_DIR/SHA256SUMS.txt"; do
-    if [ -f "$s" ]; then sum_file="$s"; break; fi
+for s in "${SCRIPT_DIR}/SHA256SUMS" "${DIST_DIR}/SHA256SUMS.txt"; do
+    [ -f "$s" ] && sum_file="$s" && break
 done
-VAL_ARGS=()
-[ -f "$VALIDATOR" ] && VAL_ARGS+=(--boot "$BOOT_IMG" --vendor "$VENDOR_BOOT_IMG")
+VAL_ARGS=(--boot "$BOOT_IMG" --vendor "$VENDOR_BOOT_IMG" --vbmeta "$VBMETA_IMG"
+          --getvars "$TMP_CAPTURE" --slot "$SLOT")
 [ -n "$sum_file" ] && VAL_ARGS+=(--sha256sums "$sum_file")
 [ -n "$ROOTFS_IMG" ] && VAL_ARGS+=(--rootfs "$ROOTFS_IMG")
-if [ -f "$VALIDATOR" ] && [ ${#VAL_ARGS[@]} -gt 0 ]; then
-    if ! python3 "$VALIDATOR" "${VAL_ARGS[@]}" >/dev/null 2>&1; then
-        if [ "$DRY_RUN" = true ]; then
-            warn "Dry-run image validation failed (simulated inputs); no device write."
-        else
-            die "Image validation failed. Refusing to flash unvalidated images."
-        fi
-    else
-        ok "Image validation passed (magic, header, payload sizes, SHA-256)."
-    fi
+if [[ "$ROLLBACK_NOW" =~ ^[0-9]+$ ]]; then VAL_ARGS+=(--rollback-index-current "$ROLLBACK_NOW"); fi
+if ! python3 "$VALIDATOR" "${VAL_ARGS[@]}" >/dev/null 2>&1; then
+    die "Image validation or image-fit check failed. No device write is permitted."
 fi
+ok "Image validation passed (magic, header, payload sizes, SHA-256, partition fit)."
 
 # Authenticity gate: pinned release key, independent temporary keyring.
-RELEASE_FPR="${RELEASE_FPR:-53D33279DD306001CA3C4F0B58ED0D89A92ABAB3}"
+RELEASE_FPR="${RELEASE_FPR:-54485FD232136704BB27AAF48A56867E194EE01A}"
 PUBKEY=""
-for pub in "$SCRIPT_DIR/release.pub" "${REPO_ROOT}/keys/release.pub"; do
+for pub in "${SCRIPT_DIR}/release.pub" "${REPO_ROOT}/keys/release.pub"; do
     [ -f "$pub" ] && PUBKEY="$pub" && break
 done
 verify_signature() {
@@ -282,28 +330,19 @@ PY
     rm -rf "$tmp_dir"
     return $rc
 }
-SIG_FILES=("$BOOT_IMG" "$VENDOR_BOOT_IMG")
+SIG_FILES=("$BOOT_IMG" "$VENDOR_BOOT_IMG" "$VBMETA_IMG")
 [ -n "$ROOTFS_IMG" ] && [ -f "$ROOTFS_IMG.sig" ] && SIG_FILES+=("$ROOTFS_IMG")
 SIG_FAILED=0
 for img in "${SIG_FILES[@]}"; do
-    if [ "$DRY_RUN" = true ] && [ ! -f "$img.sig" ]; then
-        continue
-    fi
     verify_signature "$img" || SIG_FAILED=1
 done
-if [ "$SIG_FAILED" -ne 0 ]; then
-    if [ "$DRY_RUN" = true ]; then
-        warn "Dry-run signature check failed (simulated inputs); no device write."
-    else
-        die "Signature verification failed against pinned release key $RELEASE_FPR. Refusing to flash."
-    fi
-else
-    ok "Signature verification passed against $RELEASE_FPR."
-fi
+[ "$SIG_FAILED" -eq 0 ] || die "Signature verification failed against pinned release key $RELEASE_FPR. Refusing to flash."
+ok "Signature verification passed against $RELEASE_FPR."
 
-# The Halium initramfs mounts userdata at /tmpmnt and switch_roots into
-# /tmpmnt/root-<slot>.img. Build that userdata payload instead of silently
-# shipping a rootfs that is never installed.
+# ---------------------------------------------------------------------------
+# 6. Build the userdata payload with the FILESYSTEM THE DEVICE ACTUALLY USES.
+#    Never silently fall back to ext4.
+# ---------------------------------------------------------------------------
 USERDATA_IMG=""
 GENERATED_LRD_PW=""
 if [ -n "$ROOTFS_IMG" ] && { [ "$WIPE_USERDATA" = true ] || [ "$DRY_RUN" = true ]; }; then
@@ -340,7 +379,6 @@ if [ -n "$ROOTFS_IMG" ] && { [ "$WIPE_USERDATA" = true ] || [ "$DRY_RUN" = true 
     done
 
     if [ "$DRY_RUN" = false ] && [ "$WIPE_USERDATA" = true ]; then
-        # Stage user SSH public key if available
         if [ -z "$SSH_KEY_FILE" ]; then
             for cand_pub in "${HOME}/.ssh/id_ed25519.pub" "${HOME}/.ssh/id_rsa.pub"; do
                 [ -f "$cand_pub" ] && SSH_KEY_FILE="$cand_pub" && break
@@ -351,10 +389,8 @@ if [ -n "$ROOTFS_IMG" ] && { [ "$WIPE_USERDATA" = true ] || [ "$DRY_RUN" = true 
             chmod 0644 "$USERDATA_STAGE/authorized_keys"
             ok "Staged SSH key for user 'lrd': ${SSH_KEY_FILE}"
         fi
-
-        # Stage initial password hash for user 'lrd' (for sudo & ttyGS0 login)
         if [ -z "$INIT_PASSWORD" ]; then
-            if [ "$FORCE" = false ] && [ -t 0 ]; then
+            if [ -t 0 ]; then
                 read -rsp "Set initial password for device user 'lrd' (Enter to auto-generate): " INIT_PASSWORD
                 echo ""
             fi
@@ -370,57 +406,57 @@ if [ -n "$ROOTFS_IMG" ] && { [ "$WIPE_USERDATA" = true ] || [ "$DRY_RUN" = true 
 
     USERDATA_BYTES=""
     if [ "$DRY_RUN" = true ]; then
-        # Empty simulated fastboot: size only needs to hold the payload.
-        USERDATA_BYTES=$(( $(stat -c%s "$ROOTFS_IMG") + 64 * 1024 * 1024 ))
+        # Synthetic map size (NON-EVIDENCE): cap the staging image like real mode.
+        USERDATA_BYTES=$(( 3 * 1024 * 1024 * 1024 ))
     else
-        # OP5DA6L1 reports "partition-size:userdata: 1aacff8000" (bare hex,
-        # no 0x). Older bootloaders may report 0x-prefixed values. Accept both
-        # and strip the complete key, not just the first colon.
-        RAW_SIZE=$(fastboot getvar partition-size:userdata 2>&1 | sed -n 's/.*partition-size:\(userdata:\)\?[[:space:]]*//p' | head -n 1)
-        if [[ "$RAW_SIZE" =~ ^0x[0-9a-fA-F]+$ ]]; then
-            USERDATA_BYTES=$((RAW_SIZE))
-        elif [[ "$RAW_SIZE" =~ ^[0-9a-fA-F]+$ ]]; then
-            USERDATA_BYTES=$((16#$RAW_SIZE))
-        fi
+        RAW_SIZE=$(gv_get "partition-size:userdata" "$TMP_CAPTURE")
+        if [[ "$RAW_SIZE" =~ ^0x[0-9a-fA-F]+$ ]]; then USERDATA_BYTES=$((RAW_SIZE))
+        elif [[ "$RAW_SIZE" =~ ^[0-9a-fA-F]+$ ]]; then USERDATA_BYTES=$((16#$RAW_SIZE)); fi
         [ -n "$USERDATA_BYTES" ] || die "Could not read physical userdata partition size (raw='$RAW_SIZE')."
-        # Cap initial sparse mke2fs image to 3 GiB to avoid MediaTek fastboot
-        # protocol timeouts on huge backup-superblock sparse chunks.
         MAX_INITIAL_USERDATA_BYTES=$((3 * 1024 * 1024 * 1024))
-        if [ "$USERDATA_BYTES" -gt "$MAX_INITIAL_USERDATA_BYTES" ]; then
-            USERDATA_BYTES="$MAX_INITIAL_USERDATA_BYTES"
-        fi
+        [ "$USERDATA_BYTES" -le "$MAX_INITIAL_USERDATA_BYTES" ] || USERDATA_BYTES="$MAX_INITIAL_USERDATA_BYTES"
     fi
 
-    if command -v mke2fs >/dev/null 2>&1; then
-        rm -f "$USERDATA_IMG"
+    rm -f "$USERDATA_IMG"
+    if [ "$USERDATA_FSTYPE" = "f2fs" ]; then
+        # Fail closed: never build ext4 on an f2fs device.
+        if [ "$DRY_RUN" = true ]; then
+            warn "DRY-RUN f2fs payload would require mkfs.f2fs; no device write and no evidence."
+            : > "$USERDATA_IMG"
+        else
+            command -v mkfs.f2fs >/dev/null 2>&1 || die "Device userdata is f2fs but mkfs.f2fs is unavailable. Install f2fs-tools; refusing ext4 fallback."
+            mkfs.f2fs -f -L LRDDATA -d "$USERDATA_STAGE" "$USERDATA_IMG" "$((USERDATA_BYTES / 4096))" || \
+                die "mkfs.f2fs could not build the f2fs userdata payload; refusing ext4 fallback."
+        fi
+    else
+        command -v mke2fs >/dev/null 2>&1 || die "mke2fs is required to build the ext4 userdata payload."
         mke2fs -q -t ext4 -b 4096 -L LRDDATA -d "$USERDATA_STAGE" \
             "$USERDATA_IMG" "$((USERDATA_BYTES / 4096))"
-        ok "userdata payload:       ${USERDATA_IMG} (root-${SLOT}.img)"
-        CLEANUP_DIRS+=("$USERDATA_STAGE" "$USERDATA_IMG")
-    else
-        die "mke2fs is required to build the userdata rootfs payload."
     fi
+    ok "userdata payload (${USERDATA_FSTYPE}): ${USERDATA_IMG} (root-${SLOT}.img)"
+    CLEANUP_DIRS+=("$USERDATA_STAGE" "$USERDATA_IMG")
 elif [ -z "$ROOTFS_IMG" ]; then
-    if [ "$DRY_RUN" = true ]; then
-        warn "No rootfs image found; dry-run validates boot flashing only."
-    else
-        die "Rootfs image not found. Run 'scripts/package-libremobile-release.sh' first."
-    fi
+    warn "No rootfs image found; this flash writes the bootchain only (NON-EVIDENCE in dry-run)."
 else
     warn "Rootfs verified (${ROOTFS_IMG}); skipping userdata payload build without --wipe-userdata."
 fi
 
-# 5. Execute Flashing Sequence
-say "[4/5] Executing factory flashing sequence..."
-if [ "$FORCE" = false ] && [ "$DRY_RUN" = false ]; then
+# ---------------------------------------------------------------------------
+# 7. Execute the write. Interactive confirmation is mandatory in real mode.
+# ---------------------------------------------------------------------------
+say "[3/5] Executing factory flashing sequence..."
+if [ "$DRY_RUN" = false ]; then
+    [ -t 0 ] || die "Interactive confirmation requires a TTY; --force cannot bypass it."
     echo -e "${YELLOW}${BOLD}WARNING:${NC} This will overwrite slot _${SLOT} on ${CODENAME}."
     read -rp "Proceed with flashing? [y/N]: " confirm
     [[ "$confirm" =~ ^[Yy]$ ]] || die "Flashing aborted by user."
+else
+    warn "DRY-RUN: the 'fastboot' lines below are SIMULATED and are NON-EVIDENCE."
 fi
 
 run_fb() {
     if [ "$DRY_RUN" = true ]; then
-        echo -e "    ${CYAN}[DRY-RUN fastboot]${NC} $*"
+        echo -e "    ${CYAN}[DRY-RUN fastboot / NON-EVIDENCE]${NC} $*"
     else
         fastboot "$@"
     fi
@@ -429,54 +465,63 @@ run_fb() {
 FLASH_SLOTS=("$SLOT")
 [ "$BOTH_SLOTS" = true ] && FLASH_SLOTS=("a" "b")
 for fs in "${FLASH_SLOTS[@]}"; do
-    # Flashing boot
     say "Flashing boot_${fs} (Halium GKI kernel + deterministic ramdisk)..."
     run_fb flash "boot_${fs}" "$BOOT_IMG"
-
-    # Flashing vendor_boot
     say "Flashing vendor_boot_${fs} (MT6789 DTB + Alpha JDI panel module)..."
     run_fb flash "vendor_boot_${fs}" "$VENDOR_BOOT_IMG"
-
-    # Flashing the signed vbmeta descriptor blob for this slot
     say "Flashing vbmeta_${fs} (signed AVB descriptors)..."
     run_fb flash "vbmeta_${fs}" "$VBMETA_IMG"
 done
 
-# Installing the rootfs necessarily erases userdata; require an explicit flag.
-if [ -n "$USERDATA_IMG" ]; then
-    if [ "$WIPE_USERDATA" = true ]; then
-        if [ "$FORCE" = false ] && [ "$DRY_RUN" = false ]; then
-            warn "This ERASES all user data on ${CODENAME} to install root-${SLOT}.img."
-            read -rp "Type 'WIPE' to continue: " confirm
-            [ "$confirm" = "WIPE" ] || die "Userdata install aborted."
-        fi
-        say "Flashing userdata with root-${SLOT}.img (Halium initramfs root)..."
-        run_fb erase userdata
-        run_fb flash userdata "$USERDATA_IMG"
-    else
-        warn "Rootfs payload built but NOT flashed. Pass --wipe-userdata to install it."
+if [ -n "$USERDATA_IMG" ] && [ "$WIPE_USERDATA" = true ]; then
+    if [ "$DRY_RUN" = false ]; then
+        warn "This ERASES all user data on ${CODENAME} to install root-${SLOT}.img."
+        read -rp "Type 'WIPE' to continue: " confirm
+        [ "$confirm" = "WIPE" ] || die "Userdata install aborted."
     fi
+    if [ "$USERDATA_FSTYPE" = "f2fs" ]; then
+        say "Formatting userdata as f2fs before flashing the f2fs payload..."
+        run_fb format:f2fs userdata
+    fi
+    say "Flashing userdata with root-${SLOT}.img (Halium initramfs root)..."
+    run_fb erase userdata
+    run_fb flash userdata "$USERDATA_IMG"
+elif [ -n "$USERDATA_IMG" ]; then
+    warn "Rootfs payload built but NOT flashed. Pass --wipe-userdata to install it."
 fi
 
-# Set active slot
-say "Activating slot _${SLOT}..."
-run_fb set_active "${SLOT}"
+# The freshly written slot is UNVERIFIED until it boots successfully. Never
+# switch the active slot or clear misc without independent proof for this hash.
+BOOT_SHA=$(sha256sum "$BOOT_IMG" | awk '{print $1}')
+if [ "$SET_ACTIVE_AFTER_VERIFY" = true ]; then
+    PROOF="${LRD_VERIFIED_BOOT_PROOF:-}"
+    [ -n "$PROOF" ] && [ -f "$PROOF" ] || die "--set-active-after-verify requires LRD_VERIFIED_BOOT_PROOF (a successful-boot proof file)."
+    grep -q "$BOOT_SHA" "$PROOF" || die "Verified-boot proof does not bind boot image SHA-256 $BOOT_SHA."
+    [ "$(PF_VALUE FALLBACK_VERIFIED)" = "1" ] || die "Fallback slot is not verified; refusing set_active."
+    say "Verified-boot proof binds $BOOT_SHA; activating slot _${SLOT}..."
+    run_fb set_active "${SLOT}"
+    say "Clearing misc only after verified boot..."
+    run_fb erase misc
+else
+    warn "Slot _${SLOT} is now written but UNVERIFIED. Active slot is left unchanged and misc is NOT cleared."
+    say "To test: 'fastboot set_active ${SLOT} && fastboot reboot' — only after adb/dmesg proves this exact boot hash boots."
+fi
 
-ok "[5/5] LibreMobile OS factory flash completed successfully!"
+ok "[4/5] Image-write sequence completed. This is NOT evidence of a working OS."
 
-echo -e "\n${GREEN}======================================================================${NC}"
-echo -e "${GREEN}   LibreMobile OS is now flashed to slot _${SLOT} on ${CODENAME}!       ${NC}"
-echo -e "${GREEN}======================================================================${NC}"
-echo "To boot into LibreMobile OS:"
-echo "    fastboot reboot"
+echo -e "\n${YELLOW}${BOLD}======================================================================${NC}"
+echo -e "${YELLOW}   LibreMobile images written to slot _${SLOT} on ${CODENAME}.              ${NC}"
+echo -e "${YELLOW}   Boot success has NOT been verified by this script.                   ${NC}"
+echo -e "${YELLOW}======================================================================${NC}"
+echo "Boot image SHA-256 (bind your boot proof to this): $BOOT_SHA"
+if [ "$DRY_RUN" = true ]; then
+    warn "DRY-RUN: every line above is a simulation and is NON-EVIDENCE."
+fi
 if [ -n "$GENERATED_LRD_PW" ]; then
     echo ""
     echo "First-boot credentials (applied once onto userdata):"
     echo "    Username: lrd"
     echo "    Password: ${GENERATED_LRD_PW}"
-fi
-if [ -f "${USERDATA_STAGE:-}/authorized_keys" ] && [ "$DRY_RUN" = false ]; then
-    echo "    SSH:      ssh lrd@10.42.0.2"
 fi
 echo ""
 echo "Emergency Rollback (MediaTek MT6789 BROM):"
