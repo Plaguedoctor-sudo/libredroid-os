@@ -1,0 +1,11 @@
+{
+  "checker": "check-step-41.sh",
+  "evidence_sha256": "c86c4b70f3bfd4f942de040ebb3ee75e8797ad9f9bad9d1eb44be0c42cb9556f",
+  "exit_code": 0,
+  "git_head": "a90e330bfe38d8019414504b4428fa16b30f1621",
+  "manifest_version": 1,
+  "status": "PASS",
+  "step": "41",
+  "utc": "2026-12-20T09:45:15Z",
+  "verdict_source": "checker_exit_code"
+}

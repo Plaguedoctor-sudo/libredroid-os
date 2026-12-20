@@ -11,8 +11,8 @@ file disagrees with its generated form.
 
 | State | Steps |
 |---|---:|
-| DONE (verified) | 12 |
-| DEMOTED (checker FAIL) | 46 |
+| DONE (verified) | 13 |
+| DEMOTED (checker FAIL) | 45 |
 | UNVERIFIED (no PASS manifest) | 12 |
 | BLOCKED | 7 |
 | OPEN | 23 |
@@ -62,7 +62,7 @@ file disagrees with its generated form.
 | 38 | DONE (verified) | PASS |
 | 39 | DEMOTED (checker FAIL) | FAIL |
 | 40 | BLOCKED:upstream | FAIL |
-| 41 | DEMOTED (checker FAIL) | FAIL |
+| 41 | DONE (verified) | PASS |
 | 42 | DEMOTED (checker FAIL) | FAIL |
 | 43 | DEMOTED (checker FAIL) | FAIL |
 | 44 | OPEN | NONE |

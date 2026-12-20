@@ -1,17 +1,17 @@
 # Step 41 check — strict dm-verity policy (default=strict)
-UTC: 2026-12-16T12:46:13Z
+UTC: 2026-12-20T09:45:15Z
 --- Test 1: default policy with no verity.conf or cmdline override ---
 verity_policy() -> strict
 --- Test 2: lrd-verity default policy ---
 lrd-verity status policy -> strict
 --- Test 3: crypt_then_verity_open with NO metadata refuses boot (rc=2) ---
 rc=2
-[verity] policy=strict image=/tmp/tmp.bx5UH2w2zB/rootfs.raw slot=a
+[verity] policy=strict image=/tmp/tmp.wqRr95E2Jv/rootfs.raw slot=a
 [verity] no verity metadata
-{"verified":false,"tier":0,"reason":"no metadata","slot":"","at":"2026-12-16T08:46:13-04:00"}
+{"verified":false,"tier":0,"reason":"no metadata","slot":"","at":"2026-12-20T05:45:15-04:00"}
 --- Test 4: unsigned metadata with pinned hash MUST still fail under default strict (rc=2) ---
 rc=2
-[verity] policy=strict image=/tmp/tmp.bx5UH2w2zB/rootfs.raw slot=a
+[verity] policy=strict image=/tmp/tmp.wqRr95E2Jv/rootfs.raw slot=a
 [verity] metadata signature missing/invalid under policy=strict
 --- Test 5: initramfs init refuses rc=2 into enter_recovery ---
 initramfs init strict refusal path verified.
