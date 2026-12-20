@@ -1,0 +1,4 @@
+/sys/fs/pstore:
+total 0
+-r--r----- 1 system log 262132 2026-12-20 14:26 console-ramoops-0
+-r--r----- 1 system log    399 2026-12-20 14:26 pmsg-ramoops-0
