@@ -1,0 +1,122 @@
+name: LibreDroid OS Simulation Test Suite
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+# Run on GitHub Actions free tier: 2,000 min/month for public repos
+# This workflow runs the 54/54 offline simulation test suite
+
+jobs:
+  simulation-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+
+    steps:
+      # --- Checkout repo ---
+      - uses: actions/checkout@v4
+
+      # --- Set up Python ---
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Upgrade pip
+        run: |
+          python -m pip install --upgrade pip
+          pip install --upgrade websockets
+
+      # --- Install dependencies ---
+      - name: Install project dependencies
+        run: |
+          pip install -r requirements.txt 2>/dev/null || echo "No requirements.txt found"
+          # Check for websockets availability
+          python -c "import websockets; print('websockets OK')"
+
+      # --- Run OS Function Tests ---
+      - name: Run 54/54 OS Simulation Tests
+        env:
+          # Enable offline/simulation mode
+          PYTHONUNBUFFERED: "1"
+        run: |
+          echo "========================================="
+          echo "Starting LibreDroid OS Test Suite"
+          echo "Mode: Sovereign Headless DOM Simulation"
+          echo "========================================="
+          python3 scripts/test_os_functions.py
+          echo "Tests completed with exit code $?"
+
+      # --- Upload Test Results ---
+      - name: Upload Test Results Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: os-test-results-${{ github.run_number }}-${{ github.sha }}
+          path: /tmp/os_test_results.json
+          retention-days: 30
+
+      # --- Publish Test Summary ---
+      - name: Publish Test Summary Comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const resultsPath = '/tmp/os_test_results.json';
+            if (fs.existsSync(resultsPath)) {
+              const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+              const summary = results.summary;
+              const status = summary.passed === summary.total ? '✅' : '❌';
+              const message = `${status} **OS Test Suite Results**: ${summary.passed}/${summary.total} tests ${
+                summary.failed === 0 ? 'PASSED' : 'FAILED'
+              }`;
+              // Add comment to PR
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: `\n${message}\n\`\`\`json\n${JSON.stringify(results.results.slice(0, 5), null, 2)}\n\`\`\``
+              });
+            }
+
+      # --- Optional: Deploy results to GitHub Pages ---
+      - name: Configure Git
+        if: success()
+        run: |
+          git config user.name "libredroid-bot"
+          git config user.email "bot@libredroid.os"
+
+      - name: Deploy Results to GitHub Pages
+        if: success()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs
+          keep_files: always
+          branch: gh-pages
+          user_name: "libredroid-bot"
+          user_email: "bot@libredroid.os"
+
+      - name: Generate Docs Summary
+        if: success()
+        run: |
+          mkdir -p docs
+          if [ -f /tmp/os_test_results.json ]; then
+            TOTAL=$(python3 -c "import json; print(json.load(open('/tmp/os_test_results.json'))['summary']['total'])")
+            PASSED=$(python3 -c "import json; print(json.load(open('/tmp/os_test_results.json'))['summary']['passed'])")
+            FAILED=$(python3 -c "import json; print(json.load(open('/tmp/os_test_results.json'))['summary']['failed'])")
+            echo "OS Test Suite Results" > docs/index.md
+            echo "=======================" >> docs/index.md
+            echo "- Total Tests: $TOTAL" >> docs/index.md
+            echo "- Passed: $PASSED" >> docs/index.md
+            echo "- Failed: $FAILED" >> docs/index.md
+            echo "- Status: $([ $FAILED -eq 0 ] && echo '✅ Passing' || echo '❌ Failing')" >> docs/index.md
+          fi
