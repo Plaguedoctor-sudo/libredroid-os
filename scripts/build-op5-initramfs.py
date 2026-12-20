@@ -366,8 +366,21 @@ fi
 [ -n "$UD" ] && [ -b "$UD" ] || fail "userdata block device not found"
 log "userdata=$UD ($UD_NAME)"
 
-mount -t ext4 -o ro "$UD" /tmpmnt || fail "userdata ext4 mount failed on $UD"
-if [ ! -f /tmpmnt/.lrd-resized ] && [ -x /lrd/sbin/resize2fs ]; then
+# The device's userdata is f2fs (verified via fastboot getvar and a rooted dd
+# backup). Never assume ext4: that was the original brick, producing
+# "mount -t ext4 ... Invalid argument" and a 30s panic. Detect by attempting
+# mounts in order and fail closed if neither filesystem works.
+UD_FSTYPE=""
+if mount -t f2fs -o ro "$UD" /tmpmnt 2>/dev/null; then
+    UD_FSTYPE=f2fs
+elif mount -t ext4 -o ro "$UD" /tmpmnt 2>/dev/null; then
+    UD_FSTYPE=ext4
+else
+    fail "userdata mount failed: tried f2fs then ext4 on $UD"
+fi
+log "userdata filesystem=$UD_FSTYPE"
+
+if [ "$UD_FSTYPE" = "ext4" ] && [ ! -f /tmpmnt/.lrd-resized ] && [ -x /lrd/sbin/resize2fs ]; then
     umount /tmpmnt 2>/dev/null || true
     /lrd/sbin/e2fsck -p -f "$UD" >/dev/kmsg 2>&1 || true
     if /lrd/sbin/resize2fs "$UD" >/dev/kmsg 2>&1; then
@@ -378,9 +391,11 @@ if [ ! -f /tmpmnt/.lrd-resized ] && [ -x /lrd/sbin/resize2fs ]; then
     mount -t ext4 -o rw,noatime "$UD" /tmpmnt || fail "userdata ext4 rw mount failed on $UD"
     touch /tmpmnt/.lrd-resized 2>/dev/null || true
 else
+    # f2fs has no resize2fs/e2fsck here; just remount read-write.
     mount -o remount,rw,noatime /tmpmnt 2>/dev/null || {{
         umount /tmpmnt 2>/dev/null || true
-        mount -t ext4 -o rw,noatime "$UD" /tmpmnt || fail "userdata ext4 rw mount failed on $UD"
+        mount -t "$UD_FSTYPE" -o rw,noatime "$UD" /tmpmnt || \
+            fail "userdata $UD_FSTYPE rw mount failed on $UD"
     }}
 fi
 

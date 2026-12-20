@@ -523,6 +523,17 @@ test_flasher_installs_rootfs() {
 }
 assert_test "Flasher builds and stages root-a.img userdata payload" test_flasher_installs_rootfs
 
+# 29b. Initramfs detects the userdata filesystem instead of hardcoding ext4.
+# The device reports f2fs; the old ext4-only mount caused the original brick.
+test_initramfs_userdata_fstype() {
+    local f="$REPO_ROOT/scripts/build-op5-initramfs.py"
+    [ -f "$f" ] || return 1
+    grep -q 'mount -t f2fs -o ro "$UD" /tmpmnt' "$f" || return 1
+    grep -q 'userdata mount failed: tried f2fs then ext4' "$f" || return 1
+    return 0
+}
+assert_test "Initramfs detects f2fs/ext4 userdata instead of hardcoding ext4" test_initramfs_userdata_fstype
+
 # 30. BROM harness refuses real writes without mtkclient
 test_brom_requires_tool() {
     command -v mtk >/dev/null 2>&1 && return 0
