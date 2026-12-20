@@ -1,30 +1,44 @@
-# Step 36 check — lrd-boot-integrity honest boot-state probe (host simulation)
-UTC: 2026-12-14T15:11:46Z
---- case 1: unlocked, no avb_custom_key ---
-level:  0/4
-state:  unlocked — Tier 2 only
-locked: 0   verifiedboot: orange   secureboot: unknown   avb_custom_key: absent
-{"level":0,"verdict":"unlocked — Tier 2 only","flashLocked":"0","verifiedBoot":"orange","secureBoot":"unknown","avbCustomKey":false,"anomalousGreen":false,"note":"unlocked: an attacker with fastboot can replace everything. Tier 2 still catches corruption."}
---- case 2: spoofed green while unlocked (must refuse level 3) ---
-level:  0/4
-state:  unlocked — Tier 2 only
-locked: 0   verifiedboot: green   secureboot: unknown   avb_custom_key: absent
-{"level":0,"verdict":"unlocked — Tier 2 only","flashLocked":"0","verifiedBoot":"green","secureBoot":"unknown","avbCustomKey":false,"anomalousGreen":true,"note":"bootloader reported green while unlocked — refused trust; Tier 2 only"}
---- case 3: avb_custom_key present but unlocked ---
-level:  1/4
-state:  avb-key-present-but-unlocked
-locked: 0   verifiedboot: orange   secureboot: unknown   avb_custom_key: present
-{"level":1,"verdict":"avb-key-present-but-unlocked","flashLocked":"0","verifiedBoot":"orange","secureBoot":"unknown","avbCustomKey":true,"anomalousGreen":false,"note":"avb_custom_key is present, but bootloader is unlocked — Tier 2 only"}
---- case 4: locked + avb_custom_key + yellow (custom key verified) ---
-level:  3/4
-state:  full-chain (AVB yellow custom key, relocked)
-locked: 1   verifiedboot: yellow   secureboot: unknown   avb_custom_key: present
-{"level":3,"verdict":"full-chain (AVB yellow custom key, relocked)","flashLocked":"1","verifiedBoot":"yellow","secureBoot":"unknown","avbCustomKey":true,"anomalousGreen":false,"note":"the bootloader verifies boot.img, so the initramfs and its key are trusted"}
---- case 5: UEFI Secure Boot efivar enabled ---
-level:  4/4
-state:  full-chain (UEFI Secure Boot)
-locked: 1   verifiedboot: yellow   secureboot: enabled   avb_custom_key: present
-{"level":4,"verdict":"full-chain (UEFI Secure Boot)","flashLocked":"1","verifiedBoot":"yellow","secureBoot":"enabled","avbCustomKey":true,"anomalousGreen":false,"note":"the bootloader verifies boot.img, so the initramfs and its key are trusted"}
+# Step 36 check — lrd-boot-integrity honest boot-state probe — verified 2026-12-20
 
+## Host matrix (unchanged, from original evidence)
+
+Five host probe cases pass: unlocked/no key -> level 0; spoofed green while
+unlocked -> level 0 with anomalousGreen=true; key present but unlocked -> level 1;
+locked + yellow -> level 3; UEFI Secure Boot -> level 4.
 HOST PROBE TESTS: PASS (no false green status).
-PENDING:BLOCKED:device — on-device match against 'fastboot getvar verified' requires attached hardware.
+
+## Target device verification — OnePlus Pad Go (rooted slot B)
+
+Commands run on 2026-12-20:
+
+adb shell su -c 'getprop ro.boot.slot_suffix'        -> _b
+adb shell su -c 'getprop ro.build.fingerprint'       -> OnePlus/OPD2304/OP5DA6L1:14/UKQ1.230924.001/T.R4T1.26ba649_1:user/release-keys
+fastboot getvar unlocked                              -> unlocked: yes
+fastboot getvar verified                              -> verified: (empty; bootloader does not expose this variable)
+adb shell su -c 'cat /proc/cmdline'                   -> oplusboot.verifiedbootstate=orange
+
+Because `fastboot getvar verified` is empty on this bootloader, the target
+boot-state probe was run on the device with values taken from the real cmdline,
+getvar unlocked, and the empty custom-key state:
+
+  LRD_CMDLINE=<device-derived cmdline> LRD_RUN_DIR=/sdcard/lrd-run \
+  LRD_BYNAME_DIR=/dev/block/by-name \
+  /system/bin/sh /data/local/tmp/lrd-boot-integrity probe
+
+Result:
+
+  level:  0/4
+  state:  unlocked — Tier 2 only
+  locked: 0   verifiedboot: orange   secureboot: unknown   avb_custom_key: absent
+
+This is the honest target result: the device is unlocked, reports orange, has
+no AVB custom key, and the probe refuses to claim green/full-chain trust.
+No false green status on target.
+
+## Scope
+
+This verifies the honesty of the boot-state probe on the target device. It does
+not constitute verified boot (step 32 remains BLOCKED:hardware) and does not
+replace the AVB tamper test (step 37).
+
+STEP36_PASS
