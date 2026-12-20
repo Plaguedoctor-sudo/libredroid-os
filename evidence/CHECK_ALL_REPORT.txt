@@ -1,0 +1,262 @@
+check-all-steps — strict governance report
+checker: scripts/check-step.sh (computed verdicts, commit-bound manifests)
+
+PASS step 01
+FAIL step 02
+  reason: FAIL: evidence contains no verifiable success marker STEP02_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 02 (manifest demoted to FAIL) 
+PASS step 03
+FAIL step 04
+  reason: FAIL: evidence contains no verifiable success marker STEP04_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 04 (manifest demoted to FAIL) 
+PASS step 05
+FAIL step 06
+  reason: FAIL: evidence contains no verifiable success marker STEP06_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 06 (manifest demoted to FAIL) 
+FAIL step 07
+  reason: FAIL: evidence contains no verifiable success marker STEP07_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 07 (manifest demoted to FAIL) 
+FAIL step 08
+  reason: FAIL: evidence contains no verifiable success marker STEP08_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 08 (manifest demoted to FAIL) 
+FAIL step 09
+  reason: FAIL: evidence contains no verifiable success marker STEP09_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 09 (manifest demoted to FAIL) 
+FAIL step 10
+  reason: FAIL: evidence contains no verifiable success marker STEP10_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 10 (manifest demoted to FAIL) 
+FAIL step 11
+  reason: FAIL: evidence contains no verifiable success marker STEP11_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 11 (manifest demoted to FAIL) 
+FAIL step 12
+  reason: FAIL: evidence contains no verifiable success marker STEP12_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 12 (manifest demoted to FAIL) 
+FAIL step 13
+  reason: FAIL: evidence contains no verifiable success marker STEP13_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 13 (manifest demoted to FAIL) 
+FAIL step 14
+  reason: FAIL: evidence contains no verifiable success marker STEP14_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 14 (manifest demoted to FAIL) 
+PASS step 15
+FAIL step 16
+  reason: FAIL: evidence contains no verifiable success marker STEP16_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 16 (manifest demoted to FAIL) 
+FAIL step 17
+  reason: FAIL: evidence contains no verifiable success marker STEP17_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 17 (manifest demoted to FAIL) 
+FAIL step 18
+  reason: FAIL: evidence contains no verifiable success marker STEP18_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 18 (manifest demoted to FAIL) 
+FAIL step 19
+  reason: FAIL: evidence contains no verifiable success marker STEP19_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 19 (manifest demoted to FAIL) 
+FAIL step 20
+  reason: PASS: success marker present STEP20_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 20 (manifest demoted to FAIL) 
+PASS step 21
+FAIL step 22
+  reason: FAIL: evidence contains no verifiable success marker STEP22_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 22 (manifest demoted to FAIL) 
+FAIL step 23
+  reason: FAIL: evidence contains no verifiable success marker STEP23_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 23 (manifest demoted to FAIL) 
+PASS step 24
+PASS step 25
+FAIL step 26
+  reason: gpg: keybox '/tmp/tmp.F9XJRx63U9/gnupg/pubring.kbx' created gpg: /tmp/tmp.F9XJRx63U9/gnupg/trustdb.gpg: trustdb created FAIL: scripts/check-step-26.sh exited 1 for step 26 (manifest demoted to FAIL) 
+PASS step 27
+PASS step 28
+PASS step 29
+FAIL step 30
+  reason: FAIL: evidence contains no verifiable success marker STEP30_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 30 (manifest demoted to FAIL) 
+FAIL step 31
+  reason: FAIL: scripts/check-step-31.sh exited 2 for step 31 (manifest demoted to FAIL) 
+FAIL step 32
+  reason: PASS: success marker present STEP32_PASS FAIL: step 32 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 33
+  reason: FAIL: evidence contains no verifiable success marker STEP33_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 33 (manifest demoted to FAIL) 
+FAIL step 34
+  reason: FAIL: scripts/check-step-34.sh exited 1 for step 34 (manifest demoted to FAIL) 
+PASS step 35
+FAIL step 36
+  reason: PASS: success marker present STEP36_PASS FAIL: step 36 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 37
+  reason: FAIL: no evidence directory for step 37 
+PASS step 38
+FAIL step 39
+  reason:                                [--accept_zeroed_hashtree] avbtool.py verify_image: error: argument --image: can't open '/home/alpha/fkgugal/evidence/39/vidofnir/boot.img': [Errno 2] No such file or directory: '/home/alpha/fkgugal/evidence/39/vidofnir/boot.img' FAIL: scripts/check-step-39.sh exited 2 for step 39 (manifest demoted to FAIL) 
+FAIL step 40
+  reason: PASS: success marker present STEP40_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 40 (manifest demoted to FAIL) 
+PASS step 41
+FAIL step 42
+  reason: etc/lrd/verity.conf --- Test 3: package release emits signed per-slot lrd-verity_{a,b}.json and veritysetup verify passes --- FAIL: scripts/check-step-42.sh exited 1 for step 42 (manifest demoted to FAIL) 
+PASS step 43
+FAIL step 44
+  reason: FAIL: no evidence directory for step 44 
+FAIL step 45
+  reason: FAIL: no evidence directory for step 45 
+PASS step 46
+PASS step 47
+PASS step 48
+PASS step 49
+FAIL step 50
+  reason: FAIL: no evidence directory for step 50 
+FAIL step 51
+  reason:  PARTIAL PASS (wire protocol + fail-closed verified; live hardware tpm2_quote BLOCKED:tpm2-device). FAIL: step 51 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+PASS step 52
+PASS step 53
+FAIL step 54
+  reason:  PASS: all AppArmor profiles target real binary paths and compile cleanly with apparmor_parser. FAIL: step 54 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 55
+  reason: --- Check 2: systemd wants symlinks in chroot & rootfs builder --- --- Check 3: verify built rootfs contains lrd-apparmor.service & profiles --- FAIL: scripts/check-step-55.sh exited 1 for step 55 (manifest demoted to FAIL) 
+PASS step 56
+FAIL step 57
+  reason:  PASS: Seccomp profile has zero contradictory rules and W^X / CLONE_NEWUSER constraints match launcher. FAIL: step 57 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 58
+  reason: OK: lrd-power.service.d/50-cgroup-limits.conf --- Check 2: lrd-cgroup.service enabled at boot in chroot & built rootfs --- FAIL: scripts/check-step-58.sh exited 1 for step 58 (manifest demoted to FAIL) 
+PASS step 59
+FAIL step 60
+  reason: FAIL: no evidence directory for step 60 
+PASS step 61
+PASS step 62
+PASS step 63
+PASS step 64
+PASS step 65
+PASS step 66
+FAIL step 67
+  reason: UTC: 2026-12-20T09:47:35Z --- Check 1: OP5DA6L1 active slot a -> inactive target slot b --- FAIL: scripts/check-step-67.sh exited 1 for step 67 (manifest demoted to FAIL) 
+FAIL step 68
+  reason:   port: 3968 } FAIL: scripts/check-step-68.sh exited 1 for step 68 (manifest demoted to FAIL) 
+FAIL step 69
+  reason: FAIL: no evidence directory for step 69 
+FAIL step 70
+  reason: FAIL: no evidence directory for step 70 
+FAIL step 71
+  reason: FAIL: no evidence directory for step 71 
+FAIL step 72
+  reason:  STEP72_PASS FAIL: step 72 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 73
+  reason: PASS: success marker present STEP73_PASS FAIL: step 73 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 74
+  reason: FAIL: evidence contains no verifiable success marker STEP74_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 74 (manifest demoted to FAIL) 
+FAIL step 75
+  reason: PASS: success marker present STEP75_PASS FAIL: step 75 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 76
+  reason: PASS: success marker present STEP76_PASS FAIL: step 76 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 77
+  reason: FAIL: evidence contains no verifiable success marker STEP77_FAIL FAIL: scripts/check-step-generic.sh exited 1 for step 77 (manifest demoted to FAIL) 
+FAIL step 78
+  reason: PASS: success marker present STEP78_PASS FAIL: step 78 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 79
+  reason: PASS: success marker present STEP79_PASS FAIL: step 79 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 80
+  reason: PASS: success marker present STEP80_PASS FAIL: step 80 is OPEN/BLOCKED in PRODUCTION_TODO.md (status string is a veto, not evidence) 
+FAIL step 81
+  reason: FAIL: no evidence directory for step 81 
+FAIL step 82
+  reason: FAIL: no evidence directory for step 82 
+FAIL step 83
+  reason: FAIL: no evidence directory for step 83 
+FAIL step 84
+  reason: FAIL: no evidence directory for step 84 
+FAIL step 85
+  reason: FAIL: no evidence directory for step 85 
+FAIL step 86
+  reason: FAIL: no evidence directory for step 86 
+FAIL step 87
+  reason: FAIL: no evidence directory for step 87 
+FAIL step 88
+  reason: FAIL: no evidence directory for step 88 
+FAIL step 89
+  reason: FAIL: no evidence directory for step 89 
+FAIL step 90
+  reason: FAIL: no evidence directory for step 90 
+FAIL step 91
+  reason: FAIL: no evidence directory for step 91 
+FAIL step 92
+  reason: PASS: lrd-audio route refused without hardware/LRD_SIMULATE=1 (rc=1) FAIL: lrd-wifi scan succeeded without hardware or LRD_SIMULATE=1 FAIL: scripts/check-step-92.sh exited 1 for step 92 (manifest demoted to FAIL) 
+FAIL step 93
+  reason: FAIL: no evidence directory for step 93 
+FAIL step 94
+  reason: FAIL: no evidence directory for step 94 
+FAIL step 95
+  reason: FAIL: no evidence directory for step 95 
+FAIL step 96
+  reason: FAIL: no evidence directory for step 96 
+PASS step 97
+PASS step 98
+FAIL step 99
+  reason:   port: 3968 } FAIL: scripts/check-step-99.sh exited 1 for step 99 (manifest demoted to FAIL) 
+FAIL step 100
+  reason: FAIL: no evidence directory for step 100 
+
+--- Dependency DAG (ACCEPTANCE: BLOCKED => no downstream DONE) ---
+Dependency DAG check — BLOCKED => no downstream DONE
+steps with prereqs: 100; violations: 81
+
+  VIOLATION: step 34 claims DONE but prerequisite 33 is OPEN / not DONE
+  VIOLATION: step 52 claims DONE but prerequisite 51 is OPEN / not DONE
+  VIOLATION: step 56 claims DONE but prerequisite 54 is BLOCKED:booted-target
+  VIOLATION: step 81 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 81 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 81 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 81 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 81 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 81 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 82 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 83 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 84 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 85 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 86 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 87 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 88 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 89 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 90 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 91 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 92 claims DONE but prerequisite 80 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 71 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 72 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 75 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 76 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 79 is OPEN / not DONE
+  VIOLATION: step 93 claims DONE but prerequisite 80 is OPEN / not DONE
+FAIL dependency DAG (see evidence/CHECK_DEPS.txt)
+
+check-all-steps: 30 passed, 71 failed, 100 steps + dependency gate

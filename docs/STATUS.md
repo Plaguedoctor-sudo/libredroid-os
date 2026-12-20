@@ -11,8 +11,8 @@ file disagrees with its generated form.
 
 | State | Steps |
 |---|---:|
-| DONE (verified) | 13 |
-| DEMOTED (checker FAIL) | 45 |
+| DONE (verified) | 30 |
+| DEMOTED (checker FAIL) | 28 |
 | UNVERIFIED (no PASS manifest) | 12 |
 | BLOCKED | 7 |
 | OPEN | 23 |
@@ -64,30 +64,30 @@ file disagrees with its generated form.
 | 40 | BLOCKED:upstream | FAIL |
 | 41 | DONE (verified) | PASS |
 | 42 | DEMOTED (checker FAIL) | FAIL |
-| 43 | DEMOTED (checker FAIL) | FAIL |
+| 43 | DONE (verified) | PASS |
 | 44 | OPEN | NONE |
 | 45 | OPEN | NONE |
-| 46 | DEMOTED (checker FAIL) | FAIL |
-| 47 | DEMOTED (checker FAIL) | FAIL |
-| 48 | DEMOTED (checker FAIL) | FAIL |
-| 49 | DEMOTED (checker FAIL) | FAIL |
+| 46 | DONE (verified) | PASS |
+| 47 | DONE (verified) | PASS |
+| 48 | DONE (verified) | PASS |
+| 49 | DONE (verified) | PASS |
 | 50 | OPEN | NONE |
 | 51 | OPEN | FAIL |
-| 52 | DEMOTED (checker FAIL) | FAIL |
-| 53 | DEMOTED (checker FAIL) | FAIL |
+| 52 | DONE (verified) | PASS |
+| 53 | DONE (verified) | PASS |
 | 54 | BLOCKED:booted-target | FAIL |
 | 55 | BLOCKED:booted-target | FAIL |
-| 56 | DEMOTED (checker FAIL) | FAIL |
+| 56 | DONE (verified) | PASS |
 | 57 | BLOCKED:booted-target | FAIL |
 | 58 | BLOCKED:booted-target | FAIL |
-| 59 | DEMOTED (checker FAIL) | FAIL |
+| 59 | DONE (verified) | PASS |
 | 60 | OPEN | NONE |
-| 61 | DEMOTED (checker FAIL) | FAIL |
-| 62 | DEMOTED (checker FAIL) | FAIL |
-| 63 | DEMOTED (checker FAIL) | FAIL |
-| 64 | DEMOTED (checker FAIL) | FAIL |
-| 65 | DEMOTED (checker FAIL) | FAIL |
-| 66 | DEMOTED (checker FAIL) | FAIL |
+| 61 | DONE (verified) | PASS |
+| 62 | DONE (verified) | PASS |
+| 63 | DONE (verified) | PASS |
+| 64 | DONE (verified) | PASS |
+| 65 | DONE (verified) | PASS |
+| 66 | DONE (verified) | PASS |
 | 67 | DEMOTED (checker FAIL) | FAIL |
 | 68 | DEMOTED (checker FAIL) | FAIL |
 | 69 | OPEN | NONE |
@@ -118,8 +118,8 @@ file disagrees with its generated form.
 | 94 | OPEN | NONE |
 | 95 | OPEN | NONE |
 | 96 | OPEN | NONE |
-| 97 | DEMOTED (checker FAIL) | FAIL |
-| 98 | DEMOTED (checker FAIL) | FAIL |
+| 97 | DONE (verified) | PASS |
+| 98 | DONE (verified) | PASS |
 | 99 | DEMOTED (checker FAIL) | FAIL |
 | 100 | OPEN | NONE |
 
