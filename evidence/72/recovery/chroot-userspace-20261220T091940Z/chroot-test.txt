@@ -1,0 +1,36 @@
+# LibreMobile arm64 userspace chroot on OPD2304 2026-12-20T09:19:40Z
+# rootfs: dist-release/libremobile-arm64-generic.img (sha256 6cbec7b400f2a901093cb922efc89ff79ef276ab5bc5acd1f0179a5d48d1ec9a)
+--- kernel ---
+Linux localhost 5.10.246-android12-9-o-g91bb76791cb7 #1 SMP PREEMPT Tue Oct 20 12:42:22 UTC 2026 aarch64 Toybox
+--- /usr/bin/python3 --version ---
+Python 3.11.2
+--- /usr/bin/python3 -c import sys; print(sys.platform) ---
+/system/bin/sh: syntax error: unexpected 'sys.platform'
+--- /usr/bin/phoc --version ---
+Phoc 0.24.0 - Phone compositor
+--- /usr/bin/squeekboard --version ---
+
+** (squeekboard:18115): WARNING **: 09:19:46.027: Unknown option --version
+--- /usr/bin/pipewire --version ---
+[W][01396.738866] spa.cpu      | [       cpu-arm.c:   60 arm_init()] 0x5eee3d3648: Can't read cpuinfo
+/usr/bin/pipewire
+Compiled with libpipewire 0.3.65
+Linked with libpipewire 0.3.65
+--- /lib/systemd/systemd --version ---
+systemd 252 (252.39-1~deb12u2)
++PAM +AUDIT +SELINUX +APPARMOR +IMA +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBFDISK +PCRE2 -PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified
+--- daemons present ---
+/data/local/tmp/lrdmnt/opt:
+
+/data/local/tmp/lrdmnt/usr/local/bin:
+# done
+--- bind mounts for realistic chroot ---
+--- python platform ---
+/system/bin/sh: syntax error: unexpected 'sys.platform'
+--- pipewire with proc ---
+/usr/bin/pipewire
+Compiled with libpipewire 0.3.65
+Linked with libpipewire 0.3.65
+--- cleanup ---
+umount: /data/local/tmp/lrdmnt/sys: Operation not permitted
+umount: /data/local/tmp/lrdmnt/dev: Operation not permitted
