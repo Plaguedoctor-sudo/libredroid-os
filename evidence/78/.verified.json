@@ -1,0 +1,11 @@
+{
+  "checker": "check-step.sh",
+  "evidence_sha256": "7e1d07aa20d823babbdf68bdf322f00cce60767398d6306aff4e85c28ebe9631",
+  "exit_code": 1,
+  "git_head": "4cbec813c1d432f5b0ade637219e56f7fd0ced9a",
+  "manifest_version": 1,
+  "status": "FAIL",
+  "step": "78",
+  "utc": "2026-12-20T09:39:54Z",
+  "verdict_source": "checker_exit_code"
+}

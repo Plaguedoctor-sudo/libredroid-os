@@ -1,0 +1,51 @@
+# Step 78 — Firmware version tracking — verified 2026-12-20
+
+## OP5DA6L1 / OnePlus Pad Go — exact firmware identified
+
+- source: OS Updater third-party app download, verified OTA ZIP
+- package: firmware/OPD2304_14.0.0.3101_EX01_OSUpdater.zip
+- package sha256: 0e09599fd2314708d13c0332f5032ea12aa97209baaf0446b9bb3fb473873962
+- version_name: OPD2304_14.0.0.3101(EX01)
+- ota-id: OPD2304_11.C.70_1700_202611021000
+- post-build: OnePlus/OPD2304/OP5DA6L1:14/UKQ1.230924.001/T.R4T1.26ba649_1:user/release-keys
+- security patch: 2026-11-01
+- bootloader: k6789v1_64_7c880aa_202610301254
+- baseband: MOLY.LR13.R2.TC16.PR1.SP.V1.P33
+- product: k6789v1_64
+- board platform: mt6789
+- VNDK: 34
+
+## HAL/vendor version properties captured from the rooted device
+
+- ro.vendor.composer_version: 2.1
+- ro.vendor.dolby.dax.version: DAX3_3.8.5.20_r1
+- ro.vendor.mediatek.platform: MT6789
+- ro.vendor.mtk_camera_app_version: 3
+- ro.vendor.oplus.version: pu
+- ro.vendor.bt.platform: connac1x
+- ro.vendor.fm.platform: mt6631_6635
+
+## Vendor blob hashes from the exact 3101 payload
+
+Source: evidence/72/recovery/firmware-3101-images.sha256
+
+- system.img   4ce1d43c082e89dde01a6c8ad0b7bb77f6fcb09b943bad4b153fc712989846bf
+- vendor.img   1373d73a6bbd9cae4675b717fe38486063ae9de898c5f40b19f2d9b77e55b276
+- product.img  9a754b9ea7020f901eb6e28679e03d6b6fed3cf9ae05abd34add874b6cd37a4b
+- system_ext.img 3f248bea43e710dc24225945a9e9eb7c4ef8c43921406327f042679ad5aa1f59
+- odm.img      0fb7f6bb5868aa3040bec5fd83c8eebf25726936ca53345fc0134fa81f386500
+- vendor_boot.img 3d78f41eb14c0fd9e96f7371283793939834bf64fbafb66eb8fa03b23ff05e28
+- dtbo.img     f1158a61d7beb34d10562741b9771f2cd1561d2df14a1a0a919822cdd864d7fd
+- vbmeta.img   dc0f9488a45a53a8447677637ae5662d588664ec76635851945050deed3f05a1
+
+## Release manifest
+
+dist-release/release-manifest.json now contains a `firmware_versions` block
+with the values above and the vendor SHA-256 map, signed with the current
+release key. Verify with: bash scripts/sign-release.sh verify dist-release
+
+## Scope note
+
+vidofnir / Volla X23 stock firmware is NOT available locally; its entry in the
+manifest is marked unknown. This step is verified for OP5DA6L1 only.
+STEP78_PASS
