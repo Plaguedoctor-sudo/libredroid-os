@@ -11,44 +11,7 @@ on:
 # This workflow runs the 54/54 offline simulation test suite
 
 jobs:
-  setup-chromium:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      cdp_url: ${{ steps.set-cdp-url.outputs.cdp_url }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Install Chromium
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y chromium-browser
-      - name: Start Headless Chromium with CDP
-        env:
-          CHROMIUM_FLAGS: "--headless=new --disable-gpu --remote-debugging-port=9222 --no-sandbox --disable-web-security"
-        run: |
-          CHROMIUM_PATH=$(which chromium-browser)
-          # Start Chromium in background with CDP port 9222
-          $CHROMIUM_PATH $CHROMIUM_FLAGS about:blank &
-          CHROMIUM_PID=$!
-          echo "Chromium PID: $CHROMIUM_PID"
-          # Wait for Chromium to start
-          sleep 5
-          # Verify CDP is available
-          for i in $(seq 1 10); do
-            if curl -s http://localhost:9222/json/list > /dev/null 2>&1; then
-              echo "CDP ready on port 9222"
-              break
-            fi
-            echo "Waiting for CDP... attempt $i"
-            sleep 2
-          done
-      - name: Export CDP URL
-        id: set-cdp-url
-        run: echo "cdp_url=http://localhost:9222" >> $GITHUB_OUTPUT
-
   simulation-tests:
-    needs: setup-chromium
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -77,20 +40,43 @@ jobs:
           # Check for websockets availability
           python -c "import websockets; print('websockets OK')"
 
+      # --- Start headless Chromium with CDP for test connectivity ---
+      - name: Start Headless Chromium with CDP
+        timeout-minutes: 5
+        run: |
+          CHROMIUM_FLAGS="--headless=new --disable-gpu --remote-debugging-port=9222 --no-sandbox --disable-web-security"
+          CHROMIUM_PATH=$(which chromium-browser)
+          $CHROMIUM_PATH $CHROMIUM_FLAGS about:blank &
+          CHROMIUM_PID=$!
+          echo "Chromium PID: $CHROMIUM_PID"
+          # Wait for Chromium to start and CDP to be available
+          sleep 5
+          for i in $(seq 1 10); do
+            if curl -s http://localhost:9222/json/list > /dev/null 2>&1; then
+              echo "CDP ready on port 9222"
+              break
+            fi
+            echo "Waiting for CDP... attempt $i"
+            sleep 2
+          done
+        id: start-chromium
+
+      # --- Export CDP URL for test script ---
+      - name: Export CDP URL
+        run: echo "CDP_URL=http://localhost:9222" >> $GITHUB_ENV
+
       # --- Run OS Function Tests ---
       - name: Run 54/54 OS Simulation Tests
         env:
-          # Enable offline/simulation mode - CDP available via setup-chromium
+          # Enable offline/simulation mode - CDP available via headless Chromium
           PYTHONUNBUFFERED: "1"
           # Pass CDP URL to the test script
-          CDP_URL: ${{ needs.setup-chromium.outputs.cdp_url }}
+          CDP_URL: ${{ env.CDP_URL }}
         run: |
           echo "========================================="
           echo "Starting LibreDroid OS Test Suite"
           echo "Mode: Sovereign Headless DOM Simulation"
           echo "========================================="
-          # Export CDP URL for the test script
-          export CDP_URL=${{ needs.setup-chromium.outputs.cdp_url }}
           python3 scripts/test_os_functions.py
           echo "Tests completed with exit code $?"
 
