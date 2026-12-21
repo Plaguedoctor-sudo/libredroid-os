@@ -8,12 +8,14 @@ verifying state transitions, catching broken handlers, and generating an exhaust
 
 import asyncio
 import json
+import os
 import urllib.request
 import websockets
 import sys
 import time
 
-CDP_JSON_URL = "http://localhost:9222/json/list"
+# CDP URL can be overridden via CDP_URL environment variable
+CDP_JSON_URL = os.environ.get("CDP_URL", "http://localhost:9222/json/list")
 
 class OSAutomationHarness:
     async def delay(self, s):
